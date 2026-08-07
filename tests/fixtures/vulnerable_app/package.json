@@ -1,0 +1,9 @@
+{
+  "name": "kimi-vulnerable-fixture",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "lodash": "4.17.20",
+    "kimi-typosquat-demo": "1.0.0"
+  }
+}

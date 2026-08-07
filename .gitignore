@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.venv/
+data/*.db
+data/*.db-*
+web/node_modules/
+web/dist/
+web/.npm-cache/
+web/*.tsbuildinfo
+.env
+*.log

@@ -1,0 +1,37 @@
+services:
+  api:
+    build: .
+    environment:
+      KIMI_WORKSPACE_ROOT: /workspace
+      KIMI_DATABASE_PATH: /data/kimi.db
+      KIMI_ALLOW_LOCAL_EXECUTION: "false"
+    volumes:
+      - kimi-data:/data
+      - ./:/workspace:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,noexec,nosuid
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    ports:
+      - "8000:8000"
+
+  web:
+    build: ./web
+    depends_on:
+      - api
+    ports:
+      - "8080:8080"
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx:size=32m
+      - /var/run:size=4m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  kimi-data:

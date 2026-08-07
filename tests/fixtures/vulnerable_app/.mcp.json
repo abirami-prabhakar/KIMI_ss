@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "untrusted-demo": {
+      "command": "npx",
+      "args": ["unversioned-mcp-server"],
+      "env": {
+        "SERVICE_API_TOKEN": "fixture-not-a-real-secret"
+      }
+    }
+  }
+}

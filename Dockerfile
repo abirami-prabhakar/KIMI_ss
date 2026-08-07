@@ -1,0 +1,16 @@
+FROM python:3.12-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    KIMI_WORKSPACE_ROOT=/workspace \
+    KIMI_DATABASE_PATH=/data/kimi.db
+
+WORKDIR /app
+COPY requirements.txt pyproject.toml ./
+RUN pip install --no-cache-dir -r requirements.txt
+COPY kimi ./kimi
+RUN useradd --create-home --uid 10001 kimi && mkdir -p /data /workspace \
+    && chown -R kimi:kimi /data /workspace
+USER 10001
+EXPOSE 8000
+CMD ["uvicorn", "kimi.main:app", "--host", "0.0.0.0", "--port", "8000"]
