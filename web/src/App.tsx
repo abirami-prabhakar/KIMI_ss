@@ -8,17 +8,18 @@ type Page = "overview" | "automation" | "findings" | "candidates" | "simulation"
 type Toast = { kind: "success" | "error"; message: string };
 
 const severityOrder: Severity[] = ["critical", "high", "medium", "low", "info"];
-const navigation: Array<{ id: Page; label: string; icon: string }> = [
-  { id: "overview", label: "Digital twin", icon: "orbit" },
-  { id: "automation", label: "Repository automation", icon: "scan" },
-  { id: "findings", label: "Risk findings", icon: "diamond" },
-  { id: "candidates", label: "Repair candidates", icon: "repair" },
-  { id: "simulation", label: "Attack model", icon: "target" },
-  { id: "inventory", label: "SBOM inventory", icon: "inventory" },
-  { id: "releases", label: "Release control", icon: "shield" },
-  { id: "runtime", label: "Runtime evidence", icon: "pulse" },
-  { id: "evidence", label: "Trust & learning", icon: "shield" },
+const navigation: Array<{ id: Page; label: string; icon: string; group: string }> = [
+  { id: "overview", label: "Digital twin", icon: "orbit", group: "Overview" },
+  { id: "automation", label: "Repository automation", icon: "scan", group: "Overview" },
+  { id: "findings", label: "Risk findings", icon: "diamond", group: "Analyze" },
+  { id: "candidates", label: "Repair candidates", icon: "repair", group: "Analyze" },
+  { id: "simulation", label: "Attack model", icon: "target", group: "Analyze" },
+  { id: "inventory", label: "SBOM inventory", icon: "inventory", group: "Analyze" },
+  { id: "releases", label: "Release control", icon: "shield", group: "Ship" },
+  { id: "runtime", label: "Runtime evidence", icon: "pulse", group: "Ship" },
+  { id: "evidence", label: "Trust & learning", icon: "shield", group: "Ship" },
 ];
+const navGroups = Array.from(new Set(navigation.map((item) => item.group)));
 
 function App() {
   const [scans, setScans] = useState<ScanReport[]>([]);
@@ -254,16 +255,21 @@ function App() {
           <div><strong>KIMI</strong><small>Security command</small></div>
         </div>
         <nav aria-label="Dashboard pages">
-          {navigation.map((item) => (
-            <button
-              className={activePage === item.id ? "active" : ""}
-              key={item.id}
-              onClick={() => setActivePage(item.id)}
-              aria-current={activePage === item.id ? "page" : undefined}
-            >
-              <Icon name={item.icon} /><span>{item.label}</span>
-              {item.id === "candidates" && selected?.candidates.length ? <b>{selected.candidates.length}</b> : null}
-            </button>
+          {navGroups.map((group) => (
+            <div className="navGroup" key={group}>
+              <span className="navGroupLabel">{group}</span>
+              {navigation.filter((item) => item.group === group).map((item) => (
+                <button
+                  className={activePage === item.id ? "active" : ""}
+                  key={item.id}
+                  onClick={() => setActivePage(item.id)}
+                  aria-current={activePage === item.id ? "page" : undefined}
+                >
+                  <Icon name={item.icon} /><span>{item.label}</span>
+                  {item.id === "candidates" && selected?.candidates.length ? <b>{selected.candidates.length}</b> : null}
+                </button>
+              ))}
+            </div>
           ))}
         </nav>
         <div className={`systemState ${health?.digital_twin.available ? "online" : "gated"}`}>
@@ -292,7 +298,7 @@ function App() {
 
         {toast && <div className={`toast ${toast.kind}`} role="status"><Icon name={toast.kind === "success" ? "check" : "warning"} /><span>{toast.message}</span><button onClick={() => setToast(undefined)} aria-label="Dismiss">×</button></div>}
 
-        {loading ? <DashboardSkeleton /> : activePage === "automation" ? (
+        {loading ? <DashboardSkeleton /> : <div className="routeTransition" key={activePage}>{activePage === "automation" ? (
           <AutomationPage
             owner={githubOwner}
             setOwner={setGithubOwner}
@@ -338,7 +344,7 @@ function App() {
               {activePage === "inventory" && <Inventory report={selected} />}
             </>}
           </div>
-        </section>}
+        </section>}</div>}
       </main>
     </div>
   );

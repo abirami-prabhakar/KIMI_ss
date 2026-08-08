@@ -37,11 +37,11 @@ interface GraphEdge {
 }
 
 const severityColors: Record<Severity, number> = {
-  critical: 0xff6472,
-  high: 0xff9563,
-  medium: 0xffca6e,
-  low: 0x5de1c1,
-  info: 0x8f9dff,
+  critical: 0xff5d6c,
+  high: 0xff8a4c,
+  medium: 0xffc84c,
+  low: 0x35e0a8,
+  info: 0x9c8bf5,
 };
 
 export default function TwinScene({ report, mode, attackActive, onSelect }: TwinSceneProps) {
@@ -66,13 +66,13 @@ export default function TwinScene({ report, mode, attackActive, onSelect }: Twin
 
     const { nodes, edges } = buildGraph(report, mode);
     const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x070b13, 0.027);
+    scene.fog = new THREE.FogExp2(0x0a0a14, 0.027);
     const camera = new THREE.PerspectiveCamera(46, 1, 0.1, 220);
     camera.position.set(0, 15, 32);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.8));
-    renderer.setClearColor(0x070b13, 0);
+    renderer.setClearColor(0x0a0a14, 0);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
@@ -87,15 +87,15 @@ export default function TwinScene({ report, mode, attackActive, onSelect }: Twin
     controls.autoRotateSpeed = 0.35;
     controls.target.set(0, 1, 0);
 
-    scene.add(new THREE.HemisphereLight(0xa8e9ff, 0x080b16, 1.4));
-    const keyLight = new THREE.PointLight(0x5de1c1, 28, 65);
+    scene.add(new THREE.HemisphereLight(0xc4a8ff, 0x0d0a16, 1.4));
+    const keyLight = new THREE.PointLight(0x8b5cf6, 28, 65);
     keyLight.position.set(8, 15, 10);
     scene.add(keyLight);
-    const threatLight = new THREE.PointLight(0xff6b61, 12, 45);
+    const threatLight = new THREE.PointLight(0xff5d8f, 12, 45);
     threatLight.position.set(-15, 7, -8);
     scene.add(threatLight);
 
-    const grid = new THREE.GridHelper(58, 29, 0x254d67, 0x17283b);
+    const grid = new THREE.GridHelper(58, 29, 0x3d3567, 0x1e1a35);
     grid.position.y = -7.5;
     (grid.material as THREE.Material).transparent = true;
     (grid.material as THREE.Material).opacity = 0.36;
@@ -104,7 +104,7 @@ export default function TwinScene({ report, mode, attackActive, onSelect }: Twin
     const rings = new THREE.Group();
     [7.5, 13.5, 20].forEach((radius, index) => {
       const geometry = new THREE.RingGeometry(radius - .015, radius + .015, 128);
-      const material = new THREE.MeshBasicMaterial({ color: index === 2 ? 0x365976 : 0x24445d, transparent: true, opacity: .45, side: THREE.DoubleSide });
+      const material = new THREE.MeshBasicMaterial({ color: index === 2 ? 0x4c3f80 : 0x322a58, transparent: true, opacity: .45, side: THREE.DoubleSide });
       const ring = new THREE.Mesh(geometry, material);
       ring.rotation.x = -Math.PI / 2;
       ring.position.y = -7.42;
@@ -139,7 +139,7 @@ export default function TwinScene({ report, mode, attackActive, onSelect }: Twin
       if (node.kind === "repository") {
         const halo = new THREE.Mesh(
           new THREE.TorusGeometry(node.size * 1.45, .035, 8, 80),
-          new THREE.MeshBasicMaterial({ color: 0x5de1c1, transparent: true, opacity: .6 }),
+          new THREE.MeshBasicMaterial({ color: 0x8b5cf6, transparent: true, opacity: .6 }),
         );
         halo.rotation.x = Math.PI / 2;
         mesh.add(halo);
@@ -152,7 +152,7 @@ export default function TwinScene({ report, mode, attackActive, onSelect }: Twin
       const to = meshById.get(edge.to)?.position;
       if (!from || !to) continue;
       const geometry = new THREE.BufferGeometry().setFromPoints([from, to]);
-      const color = edge.attack ? (edge.mitigated ? 0x365c61 : 0xd16762) : 0x3b7292;
+      const color = edge.attack ? (edge.mitigated ? 0x473d70 : 0xd9527a) : 0x5648a0;
       const material = new THREE.LineBasicMaterial({ color, transparent: true, opacity: edge.attack ? (edge.mitigated ? .16 : .5) : .34 });
       scene.add(new THREE.Line(geometry, material));
       if (edge.attack) attackSegments.push({ from, to, mitigated: edge.mitigated, phase: Math.random() });
@@ -162,7 +162,7 @@ export default function TwinScene({ report, mode, attackActive, onSelect }: Twin
     for (const edge of attackSegments) {
       const mesh = new THREE.Mesh(
         new THREE.SphereGeometry(.11, 10, 10),
-        new THREE.MeshBasicMaterial({ color: edge.mitigated ? 0x4b796b : 0xff9b66, transparent: true, opacity: edge.mitigated ? .2 : .95 }),
+        new THREE.MeshBasicMaterial({ color: edge.mitigated ? 0x5c5290 : 0xff5d8f, transparent: true, opacity: edge.mitigated ? .2 : .95 }),
       );
       scene.add(mesh);
       particles.push({ mesh, edge, speed: .1 + Math.random() * .09 });
@@ -178,7 +178,7 @@ export default function TwinScene({ report, mode, attackActive, onSelect }: Twin
       starPositions[index * 3 + 2] = Math.sin(angle) * radius;
     }
     starsGeometry.setAttribute("position", new THREE.BufferAttribute(starPositions, 3));
-    scene.add(new THREE.Points(starsGeometry, new THREE.PointsMaterial({ color: 0x70b9e6, size: .045, transparent: true, opacity: .6 })));
+    scene.add(new THREE.Points(starsGeometry, new THREE.PointsMaterial({ color: 0xa78bfa, size: .045, transparent: true, opacity: .6 })));
 
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
@@ -290,7 +290,7 @@ function buildGraph(report: ScanReport, mode: "current" | "remediated"): { nodes
   const nodes: GraphNode[] = [];
   const edges: GraphEdge[] = [];
   const repositoryId = `repository:${report.id}`;
-  nodes.push({ id: repositoryId, kind: "repository", label: report.repository_name, detail: `${report.components.length} components · ${report.findings.length} findings`, risk: report.summary.maximum_risk, position: new THREE.Vector3(0, 0, 0), color: 0x5de1c1, size: 1.35 });
+  nodes.push({ id: repositoryId, kind: "repository", label: report.repository_name, detail: `${report.components.length} components · ${report.findings.length} findings`, risk: report.summary.maximum_risk, position: new THREE.Vector3(0, 0, 0), color: 0x8b5cf6, size: 1.35 });
 
   const components = report.components.slice(0, 34);
   components.forEach((component, index) => {
@@ -300,7 +300,7 @@ function buildGraph(report: ScanReport, mode: "current" | "remediated"): { nodes
     nodes.push({
       id, kind: "component", label: component.name, detail: `${component.ecosystem} ${component.version} · ${component.direct ? "direct" : "transitive"}`,
       status: component.direct ? "Direct dependency" : "Transitive dependency",
-      position: new THREE.Vector3(Math.cos(angle) * radius, -1.2 + Math.sin(index * 2.1) * 2.2, Math.sin(angle) * radius), color: component.direct ? 0x6bbcff : 0x507fa8, size: component.direct ? .56 : .38,
+      position: new THREE.Vector3(Math.cos(angle) * radius, -1.2 + Math.sin(index * 2.1) * 2.2, Math.sin(angle) * radius), color: component.direct ? 0x3fd0ff : 0x4a7fa8, size: component.direct ? .56 : .38,
     });
     edges.push({ from: id, to: repositoryId, attack: false, mitigated: false });
   });
@@ -334,7 +334,7 @@ function buildGraph(report: ScanReport, mode: "current" | "remediated"): { nodes
   ];
   controls.forEach((control, index) => {
     const id = `control:${index}`;
-    nodes.push({ id, kind: "control", label: control.label, detail: control.detail, status: "Reference control", position: new THREE.Vector3(Math.cos(control.angle) * 11, 6.5, Math.sin(control.angle) * 11), color: 0xa792ff, size: .65 });
+    nodes.push({ id, kind: "control", label: control.label, detail: control.detail, status: "Reference control", position: new THREE.Vector3(Math.cos(control.angle) * 11, 6.5, Math.sin(control.angle) * 11), color: 0xe4dcff, size: .65 });
     edges.push({ from: id, to: repositoryId, attack: false, mitigated: false });
   });
   return { nodes, edges };
