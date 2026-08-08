@@ -104,6 +104,8 @@ class ScanWorkflow:
             scorecard_url=(
                 settings.scorecard_api_url if settings.enable_scorecard_intel else None
             ),
+            socket_url=(settings.socket_api_url if settings.enable_socket_intel else None),
+            socket_api_key=settings.socket_api_key or None,
         )
         execution_provider = (
             RemoteDockerExecutionProvider(

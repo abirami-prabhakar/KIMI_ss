@@ -136,3 +136,87 @@ export async function decideCandidate(
     }),
   );
 }
+
+export async function createPullRequestRelease(
+  scanId: string,
+  candidateId: string,
+  repositoryFullName: string,
+  baseBranch: string,
+): Promise<ReleaseRecord> {
+  return parse(
+    await fetch("/api/v1/releases/github/pull-requests", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        organization_id: "default",
+        scan_id: scanId,
+        candidate_id: candidateId,
+        repository_full_name: repositoryFullName,
+        base_branch: baseBranch,
+      }),
+    }),
+  );
+}
+
+export async function mergeRelease(releaseId: string): Promise<ReleaseRecord> {
+  return parse(
+    await fetch(`/api/v1/releases/${releaseId}/merge`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ organization_id: "default" }),
+    }),
+  );
+}
+
+export async function createDeployment(
+  releaseId: string,
+  environment: string,
+  artifactRef: string,
+): Promise<DeploymentRecord> {
+  return parse(
+    await fetch("/api/v1/deployments", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        organization_id: "default",
+        release_id: releaseId,
+        environment,
+        artifact_ref: artifactRef,
+      }),
+    }),
+  );
+}
+
+export async function rollbackDeployment(deploymentId: string, reason: string): Promise<DeploymentRecord> {
+  return parse(
+    await fetch(`/api/v1/deployments/${deploymentId}/rollback`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ organization_id: "default", reason }),
+    }),
+  );
+}
+
+export interface ObservationResult {
+  event_id: string;
+  health: string;
+  anomalies: string[];
+  recommended_action: string;
+  requires_human: boolean;
+}
+
+export async function sendTestRuntimeEvent(repositoryName: string): Promise<ObservationResult> {
+  return parse(
+    await fetch("/api/v1/runtime/events", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        organization_id: "default",
+        repository_name: repositoryName,
+        environment: "dashboard-test",
+        event_type: "manual_dashboard_probe",
+        signals: { error_rate: 0, health_check_failures: 0, latency_ratio: 1 },
+      }),
+    }),
+  );
+}

@@ -40,10 +40,12 @@ MANIFEST_NAMES = {
     "build.gradle",
     "build.gradle.kts",
     "go.mod",
+    "go.sum",
     "Cargo.toml",
     "Cargo.lock",
     "Gemfile",
     "Gemfile.lock",
+    "gradle.lockfile",
 }
 
 IGNORED_PARTS = {".git", "node_modules", ".venv", "venv", "dist", "build", "__pycache__"}
@@ -188,7 +190,11 @@ class DependencyAnalyzer:
                 manifest, manifest_set, {"poetry.lock", "uv.lock"}
             ):
                 components.extend(self._pyproject(root, manifest))
-            elif manifest.endswith("go.mod"):
+            elif manifest.endswith("go.sum"):
+                components.extend(self._go_sum(root, manifest))
+            elif manifest.endswith("go.mod") and not self._nearby_lock(
+                manifest, manifest_set, {"go.sum"}
+            ):
                 components.extend(self._go_mod(root, manifest))
             elif manifest.endswith("Cargo.lock"):
                 components.extend(self._cargo_lock(root, manifest))
@@ -207,6 +213,8 @@ class DependencyAnalyzer:
                 components.extend(self._pom(root, manifest))
             elif manifest.endswith(("build.gradle", "build.gradle.kts")):
                 components.extend(self._gradle(root, manifest))
+            elif manifest.endswith("gradle.lockfile"):
+                components.extend(self._gradle_lockfile(root, manifest))
             elif manifest.endswith("yarn.lock") and not self._nearby_lock(
                 manifest, manifest_set, {"package-lock.json"}
             ):
@@ -444,6 +452,58 @@ class DependencyAnalyzer:
                 )
             )
         return components
+
+    def _go_sum(self, root: Path, relative: str) -> list[Component]:
+        """Parses go.sum for the accurate resolved module set.
+
+        go.sum records only a flat module/version/hash list, never dependency
+        edges between modules; Go has no static file that records "A requires B"
+        without running `go mod graph`, which this project does not execute
+        against untrusted repository code. Direct/indirect status is still
+        cross-referenced from the sibling go.mod when present.
+        """
+        try:
+            content = (root / relative).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return []
+        direct_names, indirect_names = self._go_mod_requirement_names(root, relative)
+        versions: dict[str, str] = {}
+        for line in content.splitlines():
+            match = re.match(r"^([\w./-]+)\s+(v[\w.+-]+)(?:/go\.mod)?\s+h1:", line)
+            if not match:
+                continue
+            name, version = match.group(1), match.group(2)
+            versions[name] = version
+        components: list[Component] = []
+        for name, version in versions.items():
+            components.append(
+                Component(
+                    name=name,
+                    version=version,
+                    ecosystem="Go",
+                    purl=f"pkg:golang/{name}@{version}",
+                    direct=name in direct_names or name not in indirect_names,
+                    manifest_path=relative,
+                    dependency_graph_source="go.sum",
+                )
+            )
+        return components
+
+    def _go_mod_requirement_names(
+        self, root: Path, sum_relative: str
+    ) -> tuple[set[str], set[str]]:
+        manifest = root / Path(sum_relative).parent / "go.mod"
+        try:
+            content = manifest.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return set(), set()
+        direct: set[str] = set()
+        indirect: set[str] = set()
+        for name, _version, is_indirect in re.findall(
+            r"^\s*([\w./-]+)\s+(v[\w.+-]+)(\s+//\s+indirect)?\s*$", content, re.MULTILINE
+        ):
+            (indirect if is_indirect else direct).add(name)
+        return direct, indirect
 
     def _pyproject(self, root: Path, relative: str) -> list[Component]:
         payload = self._read_toml(root / relative)
@@ -781,6 +841,47 @@ class DependencyAnalyzer:
                     purl=f"pkg:maven/{group}/{artifact}@{version}",
                     development="test" in configuration.lower(),
                     manifest_path=relative,
+                )
+            )
+        return components
+
+    def _gradle_lockfile(self, root: Path, relative: str) -> list[Component]:
+        """Parses Gradle's per-configuration dependency lock state.
+
+        Like go.sum, this is a flat resolved-version record per configuration,
+        not a dependency graph: Gradle lockfiles do not record which locked
+        artifact pulled in which other locked artifact.
+        """
+        try:
+            lines = (root / relative).read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeDecodeError):
+            return []
+        components: list[Component] = []
+        for line in lines:
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#") or stripped == "empty=":
+                continue
+            match = re.match(
+                r"^([^:]+):([^:]+):([^=]+)=([\w,]*)$", stripped
+            )
+            if not match:
+                continue
+            group, artifact, version, configurations = match.groups()
+            name = f"{group}:{artifact}"
+            configuration_names = configurations.split(",") if configurations else []
+            components.append(
+                Component(
+                    name=name,
+                    version=version,
+                    ecosystem="Maven",
+                    purl=f"pkg:maven/{group}/{artifact}@{version}",
+                    development=all(
+                        "test" in item.lower() for item in configuration_names
+                    )
+                    if configuration_names
+                    else False,
+                    manifest_path=relative,
+                    dependency_graph_source="gradle.lockfile",
                 )
             )
         return components

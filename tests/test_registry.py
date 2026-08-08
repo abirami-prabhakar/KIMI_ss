@@ -108,3 +108,98 @@ async def test_registry_verifier_adds_openssf_scorecard_evidence() -> None:
     assert scorecard["score"] == 7.8
     assert scorecard["checks"]["Maintained"] == 10
     assert scorecard["interpretation"] == "heuristic_external_signal"
+
+
+@pytest.mark.anyio
+async def test_registry_verifier_adds_socket_package_health_for_npm_with_api_key() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "registry.npmjs.org":
+            return httpx.Response(
+                200,
+                json={
+                    "version": "4.17.21",
+                    "repository": {"url": "git+https://github.com/lodash/lodash.git"},
+                    "dist": {"integrity": "sha512-test"},
+                },
+            )
+        assert str(request.url) == "https://socket.test/npm/lodash/4.17.21/score"
+        assert request.headers["authorization"] == "Bearer test-key"
+        return httpx.Response(
+            200,
+            json={
+                "overall": 82,
+                "supplyChainRisk": {"score": 90},
+                "vulnerability": {"score": 95},
+                "maintenance": {"score": 70},
+                "quality": {"score": 80},
+                "license": {"score": 85},
+            },
+        )
+
+    candidate = upgrade_candidate()
+    summary = await PackageRegistryVerifier(
+        transport=httpx.MockTransport(handler),
+        socket_url="https://socket.test",
+        socket_api_key="test-key",
+    ).verify_all([candidate])
+
+    socket_health = candidate.registry_evidence["socket_package_health"]
+    assert summary["socket_available"] == 1
+    assert socket_health["overall_score"] == 82
+    assert socket_health["supply_chain_risk_score"] == 90
+    assert socket_health["vulnerability_score"] == 95
+    assert socket_health["interpretation"] == "heuristic_external_signal"
+
+
+@pytest.mark.anyio
+async def test_registry_verifier_reports_socket_unconfigured_without_api_key() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert "socket" not in request.url.host
+        return httpx.Response(
+            200,
+            json={
+                "version": "4.17.21",
+                "repository": {"url": "git+https://github.com/lodash/lodash.git"},
+                "dist": {"integrity": "sha512-test"},
+            },
+        )
+
+    candidate = upgrade_candidate()
+    summary = await PackageRegistryVerifier(
+        transport=httpx.MockTransport(handler),
+        socket_url="https://socket.test",
+    ).verify_all([candidate])
+
+    assert summary["socket_available"] == 0
+    assert candidate.registry_evidence["socket_package_health"]["status"] == "unconfigured"
+
+
+@pytest.mark.anyio
+async def test_registry_verifier_skips_socket_for_non_npm_ecosystems() -> None:
+    candidate = PatchCandidate(
+        finding_id="finding-test",
+        strategy="minimum_safe_upgrade",
+        title="Upgrade requests",
+        description="Use the advisory-fixed version",
+        target_version="2.31.0",
+        patch=(
+            "action=upgrade\necosystem=pypi\npackage=requests\n"
+            "from=2.25.0\nto=2.31.0\nmanifest=requirements.txt\n"
+        ),
+    )
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert "socket" not in request.url.host
+        return httpx.Response(
+            200,
+            json={"info": {"version": "2.31.0", "license": "Apache-2.0"}, "urls": []},
+        )
+
+    summary = await PackageRegistryVerifier(
+        transport=httpx.MockTransport(handler),
+        socket_url="https://socket.test",
+        socket_api_key="test-key",
+    ).verify_all([candidate])
+
+    assert summary["socket_available"] == 0
+    assert "socket_package_health" not in candidate.registry_evidence

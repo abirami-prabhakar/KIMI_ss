@@ -18,11 +18,15 @@ class PackageRegistryVerifier:
         timeout_seconds: float = 10.0,
         transport: httpx.AsyncBaseTransport | None = None,
         scorecard_url: str | None = None,
+        socket_url: str | None = None,
+        socket_api_key: str | None = None,
     ) -> None:
         self.enabled = enabled
         self.timeout_seconds = timeout_seconds
         self.transport = transport
         self.scorecard_url = scorecard_url
+        self.socket_url = socket_url
+        self.socket_api_key = socket_api_key
 
     async def verify_all(self, candidates: list[PatchCandidate]) -> dict[str, Any]:
         if not candidates:
@@ -46,6 +50,8 @@ class PackageRegistryVerifier:
                 await self._verify(client, candidate)
             if self.scorecard_url:
                 await self._enrich_scorecards(client, candidates)
+            if self.socket_url:
+                await self._enrich_socket_scores(client, candidates)
         return self._summary(candidates, "completed")
 
     async def _enrich_scorecards(
@@ -94,6 +100,90 @@ class PackageRegistryVerifier:
                         "error_type": type(exc).__name__,
                     }
             evidence["openssf_scorecard"] = cache[project]
+
+    async def _enrich_socket_scores(
+        self, client: httpx.AsyncClient, candidates: list[PatchCandidate]
+    ) -> None:
+        if not self.socket_api_key:
+            for candidate in candidates:
+                evidence = candidate.registry_evidence
+                if evidence.get("status") != "verified":
+                    continue
+                intent = parse_intent(candidate.patch)
+                if intent.get("ecosystem", "").lower() != "npm":
+                    continue
+                evidence["socket_package_health"] = {
+                    "status": "unconfigured",
+                    "source": "Socket.dev npm package score API",
+                    "reason": "Set KIMI_SOCKET_API_KEY to enable Socket.dev enrichment.",
+                }
+            return
+        cache: dict[tuple[str, str], dict[str, Any]] = {}
+        for candidate in candidates:
+            evidence = candidate.registry_evidence
+            if evidence.get("status") != "verified":
+                continue
+            intent = parse_intent(candidate.patch)
+            ecosystem = intent.get("ecosystem", "").lower()
+            if ecosystem != "npm":
+                continue
+            package = str(evidence.get("package") or "")
+            version = str(evidence.get("resolved_version") or "")
+            if not package or not version:
+                continue
+            key = (package, version)
+            if key not in cache:
+                cache[key] = await self._fetch_socket_score(client, package, version)
+            evidence["socket_package_health"] = cache[key]
+
+    async def _fetch_socket_score(
+        self, client: httpx.AsyncClient, package: str, version: str
+    ) -> dict[str, Any]:
+        encoded_name = quote(package, safe="")
+        encoded_version = quote(version, safe="")
+        try:
+            response = await client.get(
+                f"{self.socket_url.rstrip('/')}/npm/{encoded_name}/{encoded_version}/score",
+                headers={"Authorization": f"Bearer {self.socket_api_key}"},
+            )
+            if response.status_code == 404:
+                return {"status": "not_found", "source": "Socket.dev npm package score API"}
+            if response.status_code == 401:
+                return {
+                    "status": "unauthorized",
+                    "source": "Socket.dev npm package score API",
+                    "reason": "Socket.dev rejected the configured API key.",
+                }
+            response.raise_for_status()
+            payload = response.json()
+            supply_chain = payload.get("supplyChainRisk", {})
+            return {
+                "status": "available",
+                "source": "Socket.dev npm package score API",
+                "overall_score": payload.get("overall") if isinstance(payload.get("overall"), (int, float)) else None,
+                "supply_chain_risk_score": supply_chain.get("score")
+                if isinstance(supply_chain, dict)
+                else None,
+                "vulnerability_score": (payload.get("vulnerability") or {}).get("score")
+                if isinstance(payload.get("vulnerability"), dict)
+                else None,
+                "maintenance_score": (payload.get("maintenance") or {}).get("score")
+                if isinstance(payload.get("maintenance"), dict)
+                else None,
+                "quality_score": (payload.get("quality") or {}).get("score")
+                if isinstance(payload.get("quality"), dict)
+                else None,
+                "license_score": (payload.get("license") or {}).get("score")
+                if isinstance(payload.get("license"), dict)
+                else None,
+                "interpretation": "heuristic_external_signal",
+            }
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+            return {
+                "status": "unavailable",
+                "source": "Socket.dev npm package score API",
+                "error_type": type(exc).__name__,
+            }
 
     async def _verify(self, client: httpx.AsyncClient, candidate: PatchCandidate) -> None:
         intent = parse_intent(candidate.patch)
@@ -156,6 +246,11 @@ class PackageRegistryVerifier:
             for item in candidates
             if item.registry_evidence.get("openssf_scorecard")
         ]
+        socket_scores = [
+            item.registry_evidence.get("socket_package_health", {}).get("status")
+            for item in candidates
+            if item.registry_evidence.get("socket_package_health")
+        ]
         return {
             "provider": "authoritative-package-registries",
             "enabled": status != "disabled",
@@ -169,6 +264,9 @@ class PackageRegistryVerifier:
             "scorecard_available": scorecards.count("available"),
             "scorecard_not_found": scorecards.count("not_found"),
             "scorecard_unavailable": scorecards.count("unavailable"),
+            "socket_available": socket_scores.count("available"),
+            "socket_not_found": socket_scores.count("not_found"),
+            "socket_unavailable": socket_scores.count("unavailable"),
         }
 
 

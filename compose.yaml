@@ -36,6 +36,9 @@ services:
       KIMI_NVD_API_KEY: ${KIMI_NVD_API_KEY:-}
       KIMI_ENABLE_SCORECARD_INTEL: "true"
       KIMI_SCORECARD_API_URL: https://api.scorecard.dev/projects
+      KIMI_ENABLE_SOCKET_INTEL: "true"
+      KIMI_SOCKET_API_URL: https://api.socket.dev/v0
+      KIMI_SOCKET_API_KEY: ${KIMI_SOCKET_API_KEY:-}
       KIMI_ENABLE_AI_REVIEW: ${KIMI_ENABLE_AI_REVIEW:-false}
       KIMI_AI_API_URL: ${KIMI_AI_API_URL:-https://api.openai.com/v1/responses}
       KIMI_AI_API_KEY: ${KIMI_AI_API_KEY:-}
@@ -47,8 +50,8 @@ services:
       KIMI_GITHUB_WRITE_TOKEN: ${KIMI_GITHUB_WRITE_TOKEN:-}
       KIMI_AUTO_MERGE_LOW_RISK: ${KIMI_AUTO_MERGE_LOW_RISK:-false}
       KIMI_ENABLE_DEPLOYMENTS: ${KIMI_ENABLE_DEPLOYMENTS:-false}
-      KIMI_DEPLOYMENT_WEBHOOK_URL: ${KIMI_DEPLOYMENT_WEBHOOK_URL:-}
-      KIMI_ROLLBACK_WEBHOOK_URL: ${KIMI_ROLLBACK_WEBHOOK_URL:-}
+      KIMI_DEPLOYMENT_WEBHOOK_URL: ${KIMI_DEPLOYMENT_WEBHOOK_URL:-http://mock-deployment-gateway:8092/deploy}
+      KIMI_ROLLBACK_WEBHOOK_URL: ${KIMI_ROLLBACK_WEBHOOK_URL:-http://mock-deployment-gateway:8092/rollback}
       KIMI_DEPLOYMENT_WEBHOOK_SECRET: ${KIMI_DEPLOYMENT_WEBHOOK_SECRET:-}
       KIMI_AUTO_ROLLBACK_UNHEALTHY_CANARY: ${KIMI_AUTO_ROLLBACK_UNHEALTHY_CANARY:-false}
       KIMI_SIGNING_PRIVATE_KEY_PEM_B64: ${KIMI_SIGNING_PRIVATE_KEY_PEM_B64:-}
@@ -60,6 +63,8 @@ services:
     depends_on:
       repository-volume-init:
         condition: service_completed_successfully
+      mock-deployment-gateway:
+        condition: service_started
     read_only: true
     tmpfs:
       - /tmp:size=128m,noexec,nosuid
@@ -72,6 +77,7 @@ services:
     networks:
       - control-plane
       - twin-plane
+      - deployment-plane
 
   digital-twin:
     build:
@@ -173,12 +179,38 @@ services:
     networks:
       - control-plane
 
+  # Local test double for a deployment gateway. Simulates canary deploy/rollback
+  # responses so KIMI's signed deployment contract can be exercised end-to-end in
+  # development. It does not control any real infrastructure. Point
+  # KIMI_DEPLOYMENT_WEBHOOK_URL/KIMI_ROLLBACK_WEBHOOK_URL at a real gateway instead
+  # of this service for production use.
+  mock-deployment-gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile.mock-deployment-gateway
+    environment:
+      KIMI_DEPLOYMENT_WEBHOOK_SECRET: ${KIMI_DEPLOYMENT_WEBHOOK_SECRET:-}
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,nosuid,nodev,noexec
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 64
+    mem_limit: 128m
+    cpus: 0.5
+    networks:
+      - deployment-plane
+
 volumes:
   kimi-data:
   kimi-repositories:
 
 networks:
   control-plane:
+  deployment-plane:
+    internal: true
   resolver-egress:
   resolver-plane:
     internal: true

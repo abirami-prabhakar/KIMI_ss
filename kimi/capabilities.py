@@ -77,8 +77,12 @@ CAPABILITIES = (
         CapabilityEvidence.OBSERVED,
         CapabilityAvailability.BUILT_IN,
         "Parses common manifests and preserves proven npm, pnpm, Cargo, Poetry/uv, "
-        "Yarn, and Bundler lockfile edges.",
-        "Pipfile, Go, Maven, and Gradle still lack complete transitive graph evidence.",
+        "Yarn, and Bundler lockfile edges; also reads go.sum and Gradle dependency "
+        "lockfiles for accurate resolved versions.",
+        "go.sum and Gradle lockfiles are flat resolved-version records, not dependency "
+        "graphs -- neither ecosystem exposes edges in a static file without executing a "
+        "build tool, which this project's static-only security model does not do. "
+        "Pipfile and unlocked Maven/Gradle manifests still lack graph evidence entirely.",
     ),
     Capability(
         "cyclonedx_sbom_generation",
@@ -107,8 +111,12 @@ CAPABILITIES = (
         CapabilityStatus.PARTIAL,
         CapabilityEvidence.INFERRED,
         CapabilityAvailability.BUILT_IN,
-        "Matches packages against a small stored snapshot of real advisories.",
-        "It is not a comprehensive or current vulnerability database.",
+        "Matches packages against a small stored snapshot of real advisories when live "
+        "intelligence providers are unavailable, keeping offline scans deterministic.",
+        "This is intentionally a small fallback fixture, not a growing local database -- "
+        "the correct way to get comprehensive, current coverage is the already-working "
+        "live_osv_vulnerability_intelligence and live_kev_epss_exploit_intelligence "
+        "capabilities, not a larger hardcoded list here.",
     ),
     Capability(
         "live_kev_epss_exploit_intelligence",
@@ -134,11 +142,27 @@ CAPABILITIES = (
     Capability(
         "static_mcp_configuration_watch",
         "Static MCP configuration watch",
-        CapabilityStatus.PARTIAL,
-        CapabilityEvidence.INFERRED,
+        CapabilityStatus.WORKING,
+        CapabilityEvidence.OBSERVED,
         CapabilityAvailability.BUILT_IN,
-        "Checks known MCP configuration files for unpinned tools and unsafe settings.",
-        "It does not observe runtime tool calls, prompts, permissions, or server behavior.",
+        "Checks known MCP configuration files at rest for unpinned dynamic execution, "
+        "exposed credentials, and insecure remote transport.",
+        "This audits committed configuration, not live behavior; see "
+        "runtime_mcp_tool_call_observation for the runtime counterpart.",
+    ),
+    Capability(
+        "runtime_mcp_tool_call_observation",
+        "Runtime MCP tool-call observation",
+        CapabilityStatus.PARTIAL,
+        CapabilityEvidence.OBSERVED,
+        CapabilityAvailability.BUILT_IN,
+        "A stdio proxy (kimi/services/mcp_proxy.py) wraps a real MCP server process, "
+        "inspects every tools/call message as it crosses the wire using the same "
+        "unpinned-execution, sensitive-credential, and insecure-transport heuristics as "
+        "the static watch, and persists flagged calls as runtime events.",
+        "Prototype scope: proxies one stdio server per invocation, does not intercept "
+        "HTTP/SSE transport MCP servers, and does not yet inspect prompts or permission "
+        "grants beyond tool-call arguments.",
     ),
     Capability(
         "conservative_reachability",
@@ -177,8 +201,12 @@ CAPABILITIES = (
         CapabilityEvidence.OBSERVED,
         CapabilityAvailability.PROVIDER_DEPENDENT,
         "Checks targets and collects available license, artifact, repository, publisher, and "
-        "release metadata from authoritative public registries.",
-        "Registry availability and metadata completeness vary by ecosystem.",
+        "release metadata from authoritative public registries, enriched with unauthenticated "
+        "OpenSSF Scorecard signals and, when an API key is configured, Socket.dev npm "
+        "package-health signals.",
+        "Registry availability and metadata completeness vary by ecosystem; Socket.dev enrichment "
+        "requires KIMI_SOCKET_API_KEY, is currently npm-only, and both signals are consumed as "
+        "external inputs, not recomputed.",
         "enable_registry_intel",
     ),
     Capability(
@@ -325,9 +353,12 @@ CAPABILITIES = (
         CapabilityEvidence.OBSERVED,
         CapabilityAvailability.PROVIDER_DEPENDENT,
         "Calls separately configured HMAC-signed deployment and rollback gateways, persists "
-        "canary state, and evaluates runtime health before optional rollback.",
-        "A platform-specific Kubernetes implementation and real production verification are "
-        "still required.",
+        "canary state, and evaluates runtime health before optional rollback. A local mock "
+        "gateway (kimi/mock_deployment_gateway.py, compose service mock-deployment-gateway) "
+        "exercises the full signed deploy/observe/rollback contract for development.",
+        "The mock gateway simulates a canary rollout in memory; it does not control real "
+        "infrastructure. A platform-specific Kubernetes implementation and real production "
+        "verification are still required.",
         "deployment_configured",
     ),
     Capability(
@@ -348,10 +379,12 @@ CAPABILITIES = (
         CapabilityStatus.PARTIAL,
         CapabilityEvidence.OBSERVED,
         CapabilityAvailability.BUILT_IN,
-        "Accepts bounded OTLP HTTP/JSON metric batches and converts recognized KIMI policy "
-        "signals into persisted runtime observations.",
-        "OTLP protobuf, traces/logs, Kubernetes, Sentry, Datadog, Prometheus, and Grafana "
-        "connectors remain missing.",
+        "Accepts bounded OTLP HTTP/JSON metric batches, converts recognized KIMI policy signals "
+        "into persisted runtime observations, and exposes a Prometheus text-exposition scrape "
+        "endpoint at GET /api/v1/metrics derived from stored scan, job, deployment, and runtime "
+        "evidence.",
+        "OTLP protobuf, traces/logs, Kubernetes, Sentry, and Datadog connectors remain missing; "
+        "the Prometheus endpoint is scrape-only and does not run its own alerting or dashboards.",
     ),
     Capability(
         "extended_threat_feeds",
@@ -450,7 +483,7 @@ def capability_report(settings: Settings) -> dict:
         for status in CapabilityStatus
     }
     return {
-        "registry_version": 4,
+        "registry_version": 5,
         "status_definitions": STATUS_DEFINITIONS,
         "evidence_definitions": EVIDENCE_DEFINITIONS,
         "features": features,

@@ -19,6 +19,7 @@ class Settings:
     enable_demo_intel: bool = False
     enable_registry_intel: bool = True
     enable_scorecard_intel: bool = True
+    enable_socket_intel: bool = True
     enable_exploit_intel: bool = True
     cisa_kev_url: str = (
         "https://www.cisa.gov/sites/default/files/feeds/"
@@ -28,6 +29,8 @@ class Settings:
     nvd_api_url: str = "https://services.nvd.nist.gov/rest/json/cves/2.0"
     nvd_api_key: str = ""
     scorecard_api_url: str = "https://api.scorecard.dev/projects"
+    socket_api_url: str = "https://api.socket.dev/v0"
+    socket_api_key: str = ""
     github_api_url: str = "https://api.github.com"
     github_token: str = ""
     github_webhook_secret: str = ""
@@ -61,6 +64,10 @@ class Settings:
         return self.enable_ai_review and bool(
             self.ai_api_url and self.ai_api_key and self.ai_model
         )
+
+    @property
+    def socket_intel_configured(self) -> bool:
+        return self.enable_socket_intel and bool(self.socket_api_url and self.socket_api_key)
 
     @property
     def authentication_configured(self) -> bool:
@@ -119,6 +126,10 @@ class Settings:
                 "KIMI_ENABLE_SCORECARD_INTEL", "true"
             ).lower()
             == "true",
+            enable_socket_intel=os.getenv(
+                "KIMI_ENABLE_SOCKET_INTEL", "true"
+            ).lower()
+            == "true",
             enable_exploit_intel=os.getenv(
                 "KIMI_ENABLE_EXPLOIT_INTEL", "true"
             ).lower()
@@ -139,6 +150,8 @@ class Settings:
             scorecard_api_url=os.getenv(
                 "KIMI_SCORECARD_API_URL", "https://api.scorecard.dev/projects"
             ),
+            socket_api_url=os.getenv("KIMI_SOCKET_API_URL", "https://api.socket.dev/v0"),
+            socket_api_key=os.getenv("KIMI_SOCKET_API_KEY", ""),
             github_api_url=os.getenv("KIMI_GITHUB_API_URL", "https://api.github.com"),
             github_token=os.getenv("KIMI_GITHUB_TOKEN", ""),
             github_webhook_secret=os.getenv("KIMI_GITHUB_WEBHOOK_SECRET", ""),

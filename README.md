@@ -105,6 +105,13 @@ Use `docker compose down` to stop the stack. SQLite scan history remains in the
 named `kimi-data` volume; synchronized immutable repository copies remain in the
 `kimi-repositories` volume.
 
+The compose stack also starts `mock-deployment-gateway`, a local test double that
+implements KIMI's HMAC-signed deploy/rollback contract so the **Release control**
+page's deployment flow can be exercised end-to-end without real infrastructure. It
+simulates a canary rollout in memory only. Point `KIMI_DEPLOYMENT_WEBHOOK_URL` and
+`KIMI_ROLLBACK_WEBHOOK_URL` at a real gateway for production use instead of relying
+on this service.
+
 ## GitHub repository automation
 
 Open **Repository automation**, paste a canonical URL such as

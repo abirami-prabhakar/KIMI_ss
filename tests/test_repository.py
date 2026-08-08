@@ -211,6 +211,61 @@ def test_pnpm_pipfile_and_gradle_are_parsed(tmp_path: Path) -> None:
     assert by_key[("Maven", "org.junit.jupiter:junit-jupiter")].development is True
 
 
+def test_go_sum_gives_accurate_resolved_versions_without_edges(tmp_path: Path) -> None:
+    (tmp_path / "go.mod").write_text(
+        "module example.com/app\n\ngo 1.22\n\nrequire (\n"
+        "\tgithub.com/direct/pkg v1.2.3\n"
+        "\tgithub.com/indirect/pkg v0.9.0 // indirect\n)\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "go.sum").write_text(
+        "github.com/direct/pkg v1.2.3 h1:abc=\n"
+        "github.com/direct/pkg v1.2.3/go.mod h1:abcmod=\n"
+        "github.com/indirect/pkg v0.9.0 h1:def=\n"
+        "github.com/indirect/pkg v0.9.0/go.mod h1:defmod=\n",
+        encoding="utf-8",
+    )
+
+    scanner = RepositoryScanner(tmp_path)
+    _, manifests = scanner.inventory(tmp_path)
+    components = DependencyAnalyzer().analyze(tmp_path, manifests)
+    by_key = {(item.ecosystem, item.name): item for item in components}
+
+    assert by_key[("Go", "github.com/direct/pkg")].version == "v1.2.3"
+    assert by_key[("Go", "github.com/direct/pkg")].direct is True
+    assert by_key[("Go", "github.com/direct/pkg")].dependency_graph_source == "go.sum"
+    assert by_key[("Go", "github.com/indirect/pkg")].direct is False
+    # go.sum never records which module required which; only the resolved set.
+    assert by_key[("Go", "github.com/indirect/pkg")].dependencies == []
+    assert by_key[("Go", "github.com/indirect/pkg")].dependency_graph_complete is False
+    # go.sum wins over go.mod for the same directory: it reflects the resolved set,
+    # not just declared requirements, so go.mod's own component list is not also added.
+    assert sum(1 for item in components if item.ecosystem == "Go") == 2
+
+
+def test_gradle_lockfile_gives_resolved_versions_per_configuration(tmp_path: Path) -> None:
+    (tmp_path / "gradle.lockfile").write_text(
+        "# This is a Gradle generated file for dependency locking.\n"
+        "com.squareup.okhttp3:okhttp:4.12.0=compileClasspath,runtimeClasspath\n"
+        "org.junit.jupiter:junit-jupiter:5.11.0=testCompileClasspath,testRuntimeClasspath\n"
+        "empty=\n",
+        encoding="utf-8",
+    )
+
+    scanner = RepositoryScanner(tmp_path)
+    _, manifests = scanner.inventory(tmp_path)
+    components = DependencyAnalyzer().analyze(tmp_path, manifests)
+    by_key = {(item.ecosystem, item.name): item for item in components}
+
+    assert by_key[("Maven", "com.squareup.okhttp3:okhttp")].version == "4.12.0"
+    assert by_key[("Maven", "com.squareup.okhttp3:okhttp")].development is False
+    assert by_key[("Maven", "org.junit.jupiter:junit-jupiter")].development is True
+    assert (
+        by_key[("Maven", "org.junit.jupiter:junit-jupiter")].dependency_graph_source
+        == "gradle.lockfile"
+    )
+
+
 def test_package_lock_v1_retains_observed_transitive_edges(tmp_path: Path) -> None:
     (tmp_path / "package.json").write_text(
         '{"dependencies":{"parent":"1.0.0"}}', encoding="utf-8"

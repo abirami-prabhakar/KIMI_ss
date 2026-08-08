@@ -14,9 +14,10 @@ async def test_health_and_capabilities() -> None:
     assert health.json()["status"] == "ok"
     assert capabilities.status_code == 200
     payload = capabilities.json()
-    assert "static_mcp_configuration_watch" in payload["partial"]
+    assert "static_mcp_configuration_watch" in payload["implemented"]
+    assert "runtime_mcp_tool_call_observation" in payload["partial"]
     assert payload["demo_data"]["enabled"] is False
-    assert payload["registry_version"] == 4
+    assert payload["registry_version"] == 5
     assert payload["counts"]["missing"] == 0
     assert payload["counts"]["partial"] > 0
     osv = next(

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { decideCandidate, getCapabilities, getHealth, getLearningSummary, getThreatGraph, listAgentRuns, listArtifacts, listAutomationJobs, listAutomationRepositories, listDeployments, listReleases, listRuntimeEvents, listScans, retryAutomationJob, runAutomationJobs, scanGitHubRepository, startScan, synchronizeGitHub } from "./api";
-import type { AgentRun, ArtifactRecord, Candidate, CapabilitiesResponse, DeploymentRecord, Finding, HealthStatus, LearningSummary, ReleaseRecord, RepositoryRegistration, RuntimeEvent, ScanJob, ScanReport, Severity, ThreatGraphSummary, Validation } from "./types";
+import { createDeployment, createPullRequestRelease, decideCandidate, getCapabilities, getHealth, getLearningSummary, getThreatGraph, listAgentRuns, listArtifacts, listAutomationJobs, listAutomationRepositories, listDeployments, listReleases, listRuntimeEvents, listScans, mergeRelease, retryAutomationJob, rollbackDeployment, runAutomationJobs, scanGitHubRepository, sendTestRuntimeEvent, startScan, synchronizeGitHub } from "./api";
+import type { AgentRun, ArtifactRecord, Candidate, CapabilitiesResponse, DeploymentRecord, Finding, HealthStatus, LearningSummary, ReleaseRecord, RepositoryRegistration, RuntimeEvent, ScanJob, ScanReport, Severity, ThreatGraphNode, ThreatGraphSummary, Validation } from "./types";
 import TwinScene from "./TwinScene";
 import type { TwinNodeInfo } from "./TwinScene";
 
@@ -196,6 +196,56 @@ function App() {
     }
   }
 
+  async function openPullRequest(scanId: string, candidateId: string, repositoryFullName: string, baseBranch: string) {
+    try {
+      const release = await createPullRequestRelease(scanId, candidateId, repositoryFullName, baseBranch);
+      setReleases((current) => [release, ...current.filter((item) => item.id !== release.id)]);
+      showToast("success", `Pull request opened for ${repositoryFullName}.`);
+    } catch (caught) {
+      showToast("error", messageFrom(caught, "Pull request creation failed"));
+    }
+  }
+
+  async function mergeOpenRelease(releaseId: string) {
+    try {
+      const release = await mergeRelease(releaseId);
+      setReleases((current) => current.map((item) => (item.id === release.id ? release : item)));
+      showToast(release.status === "merged" ? "success" : "error", `Release ${release.status.replaceAll("_", " ")}.`);
+    } catch (caught) {
+      showToast("error", messageFrom(caught, "Merge failed"));
+    }
+  }
+
+  async function deployRelease(releaseId: string, environment: string, artifactRef: string) {
+    try {
+      const deployment = await createDeployment(releaseId, environment, artifactRef);
+      setDeployments((current) => [deployment, ...current.filter((item) => item.id !== deployment.id)]);
+      showToast("success", `Deployment to ${environment} ${deployment.status.replaceAll("_", " ")}.`);
+    } catch (caught) {
+      showToast("error", messageFrom(caught, "Deployment failed"));
+    }
+  }
+
+  async function rollbackOpenDeployment(deploymentId: string, reason: string) {
+    try {
+      const deployment = await rollbackDeployment(deploymentId, reason);
+      setDeployments((current) => current.map((item) => (item.id === deployment.id ? deployment : item)));
+      showToast(deployment.status === "rolled_back" ? "success" : "error", `Deployment ${deployment.status.replaceAll("_", " ")}.`);
+    } catch (caught) {
+      showToast("error", messageFrom(caught, "Rollback failed"));
+    }
+  }
+
+  async function sendTestEvent(repositoryName: string) {
+    try {
+      const result = await sendTestRuntimeEvent(repositoryName);
+      setRuntimeEvents(await listRuntimeEvents());
+      showToast("success", `Test runtime event recorded for ${repositoryName}: assessed as ${result.health}.`);
+    } catch (caught) {
+      showToast("error", messageFrom(caught, "Runtime event failed"));
+    }
+  }
+
   return (
     <div className="shell">
       <aside className="sidebar">
@@ -260,9 +310,18 @@ function App() {
             onRetry={retryJob}
           />
         ) : activePage === "releases" ? (
-          <ReleasePage releases={releases} deployments={deployments} health={health} />
+          <ReleasePage
+            releases={releases}
+            deployments={deployments}
+            health={health}
+            scans={scans}
+            onOpenPullRequest={openPullRequest}
+            onMerge={mergeOpenRelease}
+            onDeploy={deployRelease}
+            onRollback={rollbackOpenDeployment}
+          />
         ) : activePage === "runtime" ? (
-          <RuntimePage events={runtimeEvents} health={health} />
+          <RuntimePage events={runtimeEvents} health={health} scans={scans} onSendTestEvent={sendTestEvent} />
         ) : activePage === "evidence" ? (
           <EvidencePage artifacts={artifacts} agentRuns={agentRuns} threatGraph={threatGraph} learning={learning} health={health} />
         ) : activePage === "overview" ? (
@@ -285,24 +344,211 @@ function App() {
   );
 }
 
-function ReleasePage({ releases, deployments, health }: { releases: ReleaseRecord[]; deployments: DeploymentRecord[]; health?: HealthStatus }) {
-  return <section className="workspace"><div className="pageViewport"><section className="card pageCard pageEnter">
+function ReleasePage({ releases, deployments, health, scans, onOpenPullRequest, onMerge, onDeploy, onRollback }: {
+  releases: ReleaseRecord[];
+  deployments: DeploymentRecord[];
+  health?: HealthStatus;
+  scans: ScanReport[];
+  onOpenPullRequest: (scanId: string, candidateId: string, repositoryFullName: string, baseBranch: string) => Promise<void>;
+  onMerge: (releaseId: string) => Promise<void>;
+  onDeploy: (releaseId: string, environment: string, artifactRef: string) => Promise<void>;
+  onRollback: (deploymentId: string, reason: string) => Promise<void>;
+}) {
+  const eligibleCandidates = scans.flatMap((scan) => scan.candidates
+    .filter((candidate) => candidate.status === "approved")
+    .map((candidate) => ({ scan, candidate })));
+  const [selectedKey, setSelectedKey] = useState(eligibleCandidates[0] ? `${eligibleCandidates[0].scan.id}:${eligibleCandidates[0].candidate.id}` : "");
+  const [repositoryFullName, setRepositoryFullName] = useState("");
+  const [baseBranch, setBaseBranch] = useState("main");
+  const [busyRelease, setBusyRelease] = useState<string>();
+  const chosen = eligibleCandidates.find((item) => `${item.scan.id}:${item.candidate.id}` === selectedKey);
+
+  async function submitPullRequest() {
+    if (!chosen || !repositoryFullName.trim()) return;
+    setBusyRelease("create");
+    try {
+      await onOpenPullRequest(chosen.scan.id, chosen.candidate.id, repositoryFullName.trim(), baseBranch.trim() || "main");
+    } finally {
+      setBusyRelease(undefined);
+    }
+  }
+
+  return <section className="workspace singlePane"><div className="pageViewport"><section className="card pageCard pageEnter">
     <div className="sectionTitle"><div><p className="eyebrow">EVIDENCE-GATED DELIVERY</p><h2>Pull requests and deployments</h2><p className="sectionDescription">Only passing twin artifacts can enter the separately credentialed release boundary.</p></div><span>{releases.length} releases</span></div>
     <div className={`providerNotice ${health?.release_automation.configured ? "available" : ""}`}><strong>GitHub write provider</strong><span>{health?.release_automation.configured ? "Configured" : "Disabled until a separate write credential is configured"}</span></div>
     <div className={`providerNotice ${health?.deployment.configured ? "available" : ""}`}><strong>Deployment gateway</strong><span>{health?.deployment.configured ? "Signed deploy and rollback calls enabled" : "Deployment execution disabled"}</span></div>
+
+    <h3>Open a pull request from an approved candidate</h3>
+    {eligibleCandidates.length === 0 ? <Empty label="Approve a repair candidate on the Repair Candidates page first" /> : <div className="releaseCreateForm">
+      <label><span>Approved candidate</span>
+        <select value={selectedKey} onChange={(event) => setSelectedKey(event.target.value)}>
+          {eligibleCandidates.map(({ scan, candidate }) => <option key={`${scan.id}:${candidate.id}`} value={`${scan.id}:${candidate.id}`}>{scan.repository_name} · {candidate.title}</option>)}
+        </select>
+      </label>
+      <label><span>GitHub repository (owner/repo)</span><input value={repositoryFullName} onChange={(event) => setRepositoryFullName(event.target.value)} placeholder="owner/repository" /></label>
+      <label><span>Base branch</span><input value={baseBranch} onChange={(event) => setBaseBranch(event.target.value)} /></label>
+      <button disabled={busyRelease === "create" || !repositoryFullName.trim()} onClick={() => void submitPullRequest()}>{busyRelease === "create" ? "Opening…" : "Open pull request"}</button>
+      <p className="formHint">Requires passing isolated twin validation and materialized artifacts on the chosen candidate; otherwise the evidence gate rejects the request.</p>
+    </div>}
+
     <h3>Pull-request history</h3>
-    <div className="inventoryTable"><div className="tableHead"><span>Repository</span><span>PR</span><span>Branch</span><span>Gate</span><span>Status</span></div>{releases.map((release) => <div key={release.id}><strong>{release.repository_full_name}</strong><span>{release.pull_request_number ? `#${release.pull_request_number}` : "—"}</span><code>{release.head_branch}</code><span>{release.requires_human ? "Human" : "Low-risk"}</span><span className="scope direct">{release.status.replaceAll("_", " ")}</span></div>)}</div>
+    <div className="inventoryTable"><div className="tableHead"><span>Repository</span><span>PR</span><span>Branch</span><span>Gate</span><span>Status</span><span>Actions</span></div>{releases.length === 0 ? <Empty label="No releases yet" /> : releases.map((release) => <div key={release.id} className="releaseRow"><strong>{release.repository_full_name}</strong><span>{release.pull_request_number ? `#${release.pull_request_number}` : "—"}</span><code>{release.head_branch}</code><span>{release.requires_human ? "Human" : "Low-risk"}</span><span className="scope direct">{release.status.replaceAll("_", " ")}</span><span>{release.status === "pull_request_open" && <button className="secondaryAutomation" onClick={() => void onMerge(release.id)}>Merge</button>}</span></div>)}</div>
+
+    <h3>Deploy a merged release</h3>
+    {releases.filter((release) => release.status === "merged").length === 0 && <Empty label="Merge a release to enable deployment" />}
+    <div className="inventoryTable">
+      <div className="tableHead"><span>Repository</span><span>Release</span><span>Environment</span><span>Artifact ref</span><span /><span>Actions</span></div>
+      {releases.filter((release) => release.status === "merged").map((release) => <MergedReleaseRow key={release.id} release={release} onDeploy={onDeploy} />)}
+    </div>
+
     <h3>Deployment history</h3>
-    <div className="inventoryTable"><div className="tableHead"><span>Repository</span><span>Environment</span><span>Revision</span><span>Health</span><span>Status</span></div>{deployments.map((deployment) => <div key={deployment.id}><strong>{deployment.repository_name}</strong><span>{deployment.environment}</span><code>{deployment.revision ?? "pending"}</code><span>{deployment.health}</span><span className="scope direct">{deployment.status.replaceAll("_", " ")}</span></div>)}</div>
+    <div className="inventoryTable"><div className="tableHead"><span>Repository</span><span>Environment</span><span>Revision</span><span>Health</span><span>Status</span><span>Actions</span></div>{deployments.length === 0 ? <Empty label="No deployments yet" /> : deployments.map((deployment) => <div key={deployment.id} className="releaseRow"><strong>{deployment.repository_name}</strong><span>{deployment.environment}</span><code>{deployment.revision ?? "pending"}</code><span>{deployment.health}</span><span className="scope direct">{deployment.status.replaceAll("_", " ")}</span><span>{deployment.status === "deployed" && <button className="rejectAction" onClick={() => void onRollback(deployment.id, "Manual rollback requested from dashboard")}>Rollback</button>}</span></div>)}</div>
   </section></div></section>;
 }
 
-function RuntimePage({ events, health }: { events: RuntimeEvent[]; health?: HealthStatus }) {
-  return <section className="workspace"><div className="pageViewport"><section className="card pageCard pageEnter">
+function MergedReleaseRow({ release, onDeploy }: { release: ReleaseRecord; onDeploy: (releaseId: string, environment: string, artifactRef: string) => Promise<void> }) {
+  const [environment, setEnvironment] = useState("production");
+  const [artifactRef, setArtifactRef] = useState(release.head_sha ?? "");
+  const [busy, setBusy] = useState(false);
+  async function submit() {
+    if (!artifactRef.trim()) return;
+    setBusy(true);
+    try {
+      await onDeploy(release.id, environment.trim() || "production", artifactRef.trim());
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <div className="releaseRow">
+    <strong>{release.repository_full_name}</strong>
+    <code>{release.head_branch}</code>
+    <input value={environment} onChange={(event) => setEnvironment(event.target.value)} />
+    <input value={artifactRef} onChange={(event) => setArtifactRef(event.target.value)} placeholder="artifact reference" />
+    <span />
+    <button className="secondaryAutomation" disabled={busy || !artifactRef.trim()} onClick={() => void submit()}>{busy ? "Deploying…" : "Deploy"}</button>
+  </div>;
+}
+
+function RuntimePage({ events, health, scans, onSendTestEvent }: { events: RuntimeEvent[]; health?: HealthStatus; scans: ScanReport[]; onSendTestEvent: (repositoryName: string) => Promise<void> }) {
+  const [repositoryName, setRepositoryName] = useState(scans[0]?.repository_name ?? "");
+  const [busy, setBusy] = useState(false);
+  async function submit() {
+    if (!repositoryName.trim()) return;
+    setBusy(true);
+    try {
+      await onSendTestEvent(repositoryName.trim());
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <section className="workspace singlePane"><div className="pageViewport"><section className="card pageCard pageEnter">
     <div className="sectionTitle"><div><p className="eyebrow">OBSERVED TELEMETRY</p><h2>Runtime evidence</h2><p className="sectionDescription">OTLP JSON signals are persisted and assessed against canary safety thresholds.</p></div><span>{events.length} events</span></div>
     <div className="providerNotice available"><strong>OTLP HTTP/JSON</strong><span>Metric ingestion endpoint active · authentication {health?.authentication.mode ?? "unknown"}</span></div>
-    <div className="inventoryTable"><div className="tableHead"><span>Repository</span><span>Environment</span><span>Event</span><span>Signals</span><span>Observed</span></div>{events.map((event) => <div key={event.id}><strong>{event.repository_name}</strong><span>{event.environment}</span><code>{event.event_type}</code><span>{Object.keys(event.signals).length}</span><span>{new Date(event.observed_at).toLocaleString()}</span></div>)}</div>
+    <div className="releaseCreateForm">
+      <label><span>Repository name</span><input value={repositoryName} onChange={(event) => setRepositoryName(event.target.value)} placeholder="repository-name" list="scannedRepositoryNames" /></label>
+      <datalist id="scannedRepositoryNames">{scans.map((scan) => <option value={scan.repository_name} key={scan.id} />)}</datalist>
+      <button disabled={busy || !repositoryName.trim()} onClick={() => void submit()}>{busy ? "Sending…" : "Send test event"}</button>
+      <p className="formHint">Posts a synthetic healthy-canary signal through the same ingestion path as a real OTLP producer, so this page has evidence to show without an external monitoring system connected.</p>
+    </div>
+    <div className="inventoryTable"><div className="tableHead"><span>Repository</span><span>Environment</span><span>Event</span><span>Signals</span><span>Observed</span></div>{events.length === 0 ? <Empty label="No runtime events yet" /> : events.map((event) => <div key={event.id}><strong>{event.repository_name}</strong><span>{event.environment}</span><code>{event.event_type}</code><span>{Object.keys(event.signals).length}</span><span>{new Date(event.observed_at).toLocaleString()}</span></div>)}</div>
   </section></div></section>;
+}
+
+const GRAPH_NODE_COLORS: Record<string, string> = {
+  organization: "#8de2c7",
+  repository: "#78c8f5",
+  package: "#ffc978",
+  component_version: "#c0d0ca",
+  advisory: "#ff8c94",
+  cve: "#ff6b7a",
+  threat_source: "#ff4d5e",
+};
+
+function graphNodeColor(type: string): string {
+  return GRAPH_NODE_COLORS[type] ?? "#9db1bc";
+}
+
+function formatGraphPropertyValue(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "—";
+  if (Array.isArray(value)) return value.length ? value.map(String).join(", ") : "—";
+  if (typeof value === "object") return Object.keys(value).length ? JSON.stringify(value) : "—";
+  return String(value);
+}
+
+function GraphExplorer({ graph }: { graph?: ThreatGraphSummary }) {
+  const [selected, setSelected] = useState<ThreatGraphNode>();
+  const [typeFilter, setTypeFilter] = useState<string>("all");
+  if (!graph || graph.nodes.length === 0) {
+    return <div className="card graphExplorer"><Empty label="Run and approve scans to populate the organizational knowledge graph" /></div>;
+  }
+  const nodeTypes = Array.from(new Set(graph.nodes.map((node) => node.type))).sort();
+  const visibleNodes = typeFilter === "all" ? graph.nodes : graph.nodes.filter((node) => node.type === typeFilter);
+  const visibleKeys = new Set(visibleNodes.map((node) => node.key));
+  const visibleEdges = graph.edges.filter((edge) => visibleKeys.has(edge.source) && visibleKeys.has(edge.target));
+  const centerX = 260;
+  const centerY = 200;
+  const maxRadiusX = 230;
+  const maxRadiusY = 170;
+  const perRing = 14;
+  const ringCount = Math.max(1, Math.ceil(visibleNodes.length / perRing));
+  const positions = new Map(visibleNodes.map((node, index) => {
+    const ring = Math.floor(index / perRing);
+    const ringNodes = Math.min(perRing, visibleNodes.length - ring * perRing);
+    const indexInRing = index % perRing;
+    const angle = (indexInRing / ringNodes) * Math.PI * 2;
+    const ringScale = ringCount === 1 ? 1 : (ring + 1) / ringCount;
+    return [node.key, { x: centerX + maxRadiusX * ringScale * Math.cos(angle), y: centerY + maxRadiusY * ringScale * Math.sin(angle) }];
+  }));
+  const incidentEdges = selected ? graph.edges.filter((edge) => edge.source === selected.key || edge.target === selected.key) : [];
+
+  return <div className="graphExplorer">
+    <div className="graphExplorerControls">
+      <label><span>Node type</span>
+        <select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)}>
+          <option value="all">All types ({graph.nodes.length})</option>
+          {nodeTypes.map((type) => <option key={type} value={type}>{type.replaceAll("_", " ")} ({graph.nodes.filter((node) => node.type === type).length})</option>)}
+        </select>
+      </label>
+      <div className="graphLegend">{nodeTypes.map((type) => <span key={type}><i style={{ background: graphNodeColor(type) }} />{type.replaceAll("_", " ")}</span>)}</div>
+    </div>
+    <div className="graphExplorerBody">
+      <svg viewBox="0 0 520 400" className="graphCanvas" role="img" aria-label="Organizational knowledge graph">
+        {visibleEdges.map((edge) => {
+          const from = positions.get(edge.source);
+          const to = positions.get(edge.target);
+          if (!from || !to) return null;
+          return <line key={`${edge.source}:${edge.target}:${edge.relationship}`} x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke={selected && (edge.source === selected.key || edge.target === selected.key) ? "#8de2c7" : "#2a3a42"} strokeWidth={selected && (edge.source === selected.key || edge.target === selected.key) ? 1.6 : 0.8} />;
+        })}
+        {visibleNodes.map((node) => {
+          const position = positions.get(node.key);
+          if (!position) return null;
+          const isSelected = selected?.key === node.key;
+          return <g key={node.key} className="graphNode" onClick={() => setSelected(node)} transform={`translate(${position.x} ${position.y})`}>
+            <circle r={isSelected ? 9 : 6} fill={graphNodeColor(node.type)} stroke={isSelected ? "#fff" : "none"} strokeWidth={1.5} />
+            <title>{node.label}</title>
+          </g>;
+        })}
+      </svg>
+      <aside className="graphInspector">
+        {!selected ? <Empty label="Click a node to inspect its evidence and relationships" /> : <>
+          <div className={`nodeGlyph ${selected.type}`}><Icon name="diamond" /></div>
+          <p className="graphInspectorType">{selected.type.replaceAll("_", " ").toUpperCase()}</p>
+          <h4>{selected.label}</h4>
+          <div className="nodeStatus"><span>Observations</span><strong>{selected.observation_count}</strong></div>
+          <div className="nodeStatus"><span>First seen</span><strong>{new Date(selected.first_seen).toLocaleString()}</strong></div>
+          <div className="nodeStatus"><span>Last seen</span><strong>{new Date(selected.last_seen).toLocaleString()}</strong></div>
+          {Object.keys(selected.properties).length > 0 && <div className="graphProperties">
+            <p className="inspectorLabel">PROPERTIES</p>
+            {Object.entries(selected.properties).map(([key, value]) => <EvidenceLine key={key} label={key} value={formatGraphPropertyValue(value)} />)}
+          </div>}
+          <div className="graphProperties">
+            <p className="inspectorLabel">RELATIONSHIPS ({incidentEdges.length})</p>
+            {incidentEdges.slice(0, 20).map((edge) => <p className="rationale" key={`${edge.source}:${edge.target}:${edge.relationship}`}><Icon name="chevron" />{edge.source === selected.key ? `${edge.relationship.replaceAll("_", " ")} → ${edge.target}` : `${edge.source} → ${edge.relationship.replaceAll("_", " ")}`}</p>)}
+          </div>
+        </>}
+      </aside>
+    </div>
+  </div>;
 }
 
 function EvidencePage({ artifacts, agentRuns, threatGraph, learning, health }: {
@@ -312,7 +558,7 @@ function EvidencePage({ artifacts, agentRuns, threatGraph, learning, health }: {
   learning?: LearningSummary;
   health?: HealthStatus;
 }) {
-  return <section className="workspace"><div className="pageViewport"><section className="card pageCard pageEnter">
+  return <section className="workspace singlePane"><div className="pageViewport"><section className="card pageCard pageEnter">
     <div className="sectionTitle"><div><p className="eyebrow">VERIFIABLE ORGANIZATIONAL MEMORY</p><h2>Trust, graph and learning evidence</h2><p className="sectionDescription">Immutable artifacts, durable agent decisions, temporal relationships and bounded outcome statistics.</p></div><span>{artifacts.length} artifacts</span></div>
     <div className={`providerNotice ${health?.artifact_signing.configured ? "available" : ""}`}><strong>DSSE artifact signing</strong><span>{health?.artifact_signing.configured ? `Ed25519 key ${health.artifact_signing.key_id?.slice(0, 12)}` : "Unsigned until an organization signing identity is configured"}</span></div>
     <div className="severityStrip">
@@ -321,6 +567,8 @@ function EvidencePage({ artifacts, agentRuns, threatGraph, learning, health }: {
       <div><i className="warning" /><span>OUTCOMES</span><strong>{learning?.outcomes ?? 0}</strong></div>
       <div><i className="safe" /><span>AGENT RUNS</span><strong>{agentRuns.length}</strong></div>
     </div>
+    <h3>Knowledge graph explorer</h3>
+    <GraphExplorer graph={threatGraph} />
     <h3>Published evidence</h3>
     <div className="inventoryTable"><div className="tableHead"><span>Repository</span><span>Kind</span><span>Digest</span><span>Signature</span><span>Created</span></div>{artifacts.map((artifact) => <div key={artifact.id}><strong>{artifact.repository_name}</strong><span>{artifact.kind.replaceAll("_", " ")}</span><code>{artifact.sha256.slice(0, 16)}</code><span className={`scope ${artifact.signature_status === "signed" ? "direct" : ""}`}>{artifact.signature_status}</span><span>{new Date(artifact.created_at).toLocaleString()}</span></div>)}</div>
     <h3>Durable agent decisions</h3>
@@ -511,7 +759,7 @@ function Candidates({ report, onDecision, processingId }: { report: ScanReport; 
           <div className="impactAfter"><span>POST-REPAIR EXPOSURE</span><strong>—</strong><small>{hasPassingEvidence ? "Requires a new post-repair scan" : "Not estimated without passing tests"}</small></div>
         </div>
         <div className="repairEvidenceGrid">
-          <div className="repairScores"><p className="inspectorLabel">DECISION SIGNALS</p><div className="scoreBars"><Score label="Security" value={selected.security_score} /><Score label="Compatibility" value={selected.compatibility_score} /><Score label="Operations" value={selected.operational_score} /></div><RegistryBadge evidence={selected.registry_evidence} /><ValidationBadge validation={validation} /></div>
+          <div className="repairScores"><p className="inspectorLabel">DECISION SIGNALS</p><div className="scoreBars"><Score label="Security" value={selected.security_score} /><Score label="Compatibility" value={selected.compatibility_score} /><Score label="Operations" value={selected.operational_score} /></div><RegistryBadge evidence={selected.registry_evidence} /><SocketBadge evidence={selected.registry_evidence} /><ValidationBadge validation={validation} /></div>
           <div className="repairRationale"><p className="inspectorLabel">WHY THIS REPAIR</p>{selected.rationale.map((item) => <p className="rationale" key={item}><Icon name="check" />{item}</p>)}</div>
         </div>
         <div className="executionEvidence"><div><p className="inspectorLabel">ISOLATED EXECUTION TRACE</p><span>{validation?.provider ?? "No provider"}</span></div><div className="twinLog">{validation?.logs.length ? validation.logs.map((line, index) => <code key={`${line}-${index}`}><b>{String(index + 1).padStart(2, "0")}</b>{line}</code>) : <code>No isolated execution evidence is available.</code>}</div></div>
@@ -547,6 +795,25 @@ function ValidationBadge({ validation }: { validation?: Validation }) {
 function RegistryBadge({ evidence }: { evidence: Candidate["registry_evidence"] }) {
   const verified = evidence?.status === "verified" || evidence?.status === "not_applicable";
   return <div className={`validation ${verified ? "safe" : "gated"}`}><Icon name={verified ? "check" : "warning"} /><span>{evidence?.status === "verified" ? `Registry verified ${String(evidence.resolved_version ?? evidence.requested_version ?? "target")}` : evidence?.status === "not_applicable" ? "Registry check not required for removal" : `Registry evidence: ${String(evidence?.status ?? "missing")}`}</span>{evidence?.source && <b>{String(evidence.source)}</b>}</div>;
+}
+
+function SocketBadge({ evidence }: { evidence: Candidate["registry_evidence"] }) {
+  const socket = evidence?.socket_package_health as Record<string, unknown> | undefined;
+  if (!socket) return null;
+  const available = socket.status === "available";
+  const overall = typeof socket.overall_score === "number" ? Math.round(socket.overall_score) : undefined;
+  const message = available
+    ? `Socket.dev package health ${overall ?? "n/a"}/100`
+    : socket.status === "unconfigured"
+      ? "Socket.dev: set KIMI_SOCKET_API_KEY to enable"
+      : socket.status === "unauthorized"
+        ? "Socket.dev: API key rejected"
+        : `Socket.dev: ${String(socket.status ?? "unavailable")}`;
+  return <div className={`validation ${available ? "safe" : "gated"}`}>
+    <Icon name={available ? "check" : "warning"} />
+    <span>{message}</span>
+    <b>Socket.dev</b>
+  </div>;
 }
 
 function Simulation({ report }: { report: ScanReport }) {

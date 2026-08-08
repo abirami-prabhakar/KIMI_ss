@@ -29,7 +29,7 @@ export interface Candidate {
   operational_score: number;
   overall_score: number;
   replacement_package?: string;
-  registry_evidence: Record<string, string | number | boolean | null>;
+  registry_evidence: Record<string, string | number | boolean | null | Record<string, unknown>>;
   rationale: string[];
 }
 
@@ -63,6 +63,9 @@ export interface HealthStatus {
   package_registry_intelligence: {
     enabled: boolean;
     mode: string;
+    openssf_scorecard_enabled?: boolean;
+    socket_dev_enabled?: boolean;
+    socket_dev_configured?: boolean;
   };
   ai_code_review: { provider: string; enabled: boolean; configured: boolean; model?: string };
   authentication: { mode: string; configured: boolean; rbac: boolean };
@@ -125,9 +128,31 @@ export interface AgentRun {
   updated_at: string;
 }
 
+export interface ThreatGraphNode {
+  key: string;
+  type: string;
+  label: string;
+  properties: Record<string, unknown>;
+  provenance: Array<Record<string, unknown>>;
+  first_seen: string;
+  last_seen: string;
+  observation_count: number;
+}
+
+export interface ThreatGraphEdgeRecord {
+  source: string;
+  target: string;
+  relationship: string;
+  properties: Record<string, unknown>;
+  provenance: Array<Record<string, unknown>>;
+  first_seen: string;
+  last_seen: string;
+  observation_count: number;
+}
+
 export interface ThreatGraphSummary {
-  nodes: Array<{ key: string; type: string; observation_count: number }>;
-  edges: Array<{ source: string; target: string; relationship: string; observation_count: number }>;
+  nodes: ThreatGraphNode[];
+  edges: ThreatGraphEdgeRecord[];
   temporal: boolean;
   persistent: boolean;
 }

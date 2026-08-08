@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 
 import httpx
-from fastapi import APIRouter, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
 
 from kimi.capabilities import capability_report
 from kimi.domain import (
@@ -24,6 +24,7 @@ from kimi.domain import (
 from kimi.services.artifacts import Ed25519DSSESigner
 from kimi.services.automation import GitHubAutomationService, verify_github_signature
 from kimi.services.github import GitHubProviderError
+from kimi.services.metrics import render_prometheus_text
 from kimi.services.policy import PolicyViolation
 from kimi.services.simulation import SupplyChainScenarioCatalog
 from kimi.services.workflow import ScanWorkflow
@@ -59,6 +60,8 @@ def create_router(
                 "enabled": workflow.settings.enable_registry_intel,
                 "mode": "authoritative_public_registries",
                 "openssf_scorecard_enabled": workflow.settings.enable_scorecard_intel,
+                "socket_dev_enabled": workflow.settings.enable_socket_intel,
+                "socket_dev_configured": workflow.settings.socket_intel_configured,
             },
             "exploit_intelligence": {
                 "enabled": workflow.settings.enable_exploit_intel,
@@ -87,6 +90,13 @@ def create_router(
     @router.get("/capabilities")
     def capabilities() -> dict:
         return capability_report(workflow.settings)
+
+    @router.get("/metrics")
+    def prometheus_metrics(
+        x_organization_id: str = Header(default="default"),
+    ) -> Response:
+        body = render_prometheus_text(store, x_organization_id)
+        return Response(content=body, media_type="text/plain; version=0.0.4; charset=utf-8")
 
     @router.post("/scans")
     async def create_scan(

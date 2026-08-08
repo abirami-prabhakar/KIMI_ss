@@ -95,6 +95,8 @@ button:disabled { opacity: .52; cursor: not-allowed; }
 .metric.danger strong, .metric.danger .metricIcon { color: #ff817a; }
 
 .workspace { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 15px; align-items: start; }
+.singlePane { display: block; }
+.singlePane .pageViewport { width: 100%; }
 .scanList { position: sticky; top: 18px; padding: 17px 9px 10px; max-height: calc(100vh - 36px); overflow: hidden; }
 .sectionTitle { min-height: 42px; display: flex; align-items: flex-start; justify-content: space-between; gap: 15px; margin-bottom: 14px; }
 .sectionTitle > span { white-space: nowrap; color: #77978c; border: 1px solid var(--line); border-radius: 20px; padding: 4px 8px; font: 8px "DM Mono"; text-transform: capitalize; }
@@ -446,4 +448,40 @@ nav button.active { color: #f5fbff; background: linear-gradient(90deg, rgba(33, 
   .twinModes button small { font-size: 8px; }
   .repairHeader h2 { font-size: 18px; }
   .impactBefore span, .impactAfter span { font-size: 8px; }
+}
+
+.releaseCreateForm { display: flex; flex-wrap: wrap; align-items: end; gap: 9px; margin-bottom: 18px; padding: 14px; border: 1px solid #19342e; border-radius: 7px; background: rgba(5, 15, 13, .45); }
+.releaseCreateForm label { display: grid; gap: 5px; }
+.releaseCreateForm label span { color: #829aa9; font: 9px "DM Mono"; text-transform: uppercase; }
+.releaseCreateForm input, .releaseCreateForm select { min-width: 200px; padding: 11px; color: #edf5f8; border: 1px solid #30485f; border-radius: 5px; background: #091421; }
+.releaseCreateForm button { min-height: 39px; padding: 0 14px; color: #07130f; border: 1px solid var(--green); border-radius: 5px; background: var(--green); }
+.releaseCreateForm .formHint { flex-basis: 100%; margin: 0; color: #6e8a80; font-size: 9px; }
+.releaseRow { display: grid; grid-template-columns: minmax(140px, 1.6fr) 1fr 1fr 1fr 70px 90px; gap: 10px; align-items: center; min-width: 630px; padding: 10px; border-bottom: 1px solid #142924; font-size: 8px; color: #829b92; }
+.releaseRow strong { color: #c0d0ca; }
+.releaseRow code { font: 8px "DM Mono"; color: var(--green); }
+.releaseRow input { padding: 7px 8px; color: #edf5f8; border: 1px solid #30485f; border-radius: 4px; background: #091421; font-size: 9px; }
+.releaseRow .secondaryAutomation, .releaseRow .rejectAction { padding: 6px 8px; border-radius: 4px; font: 8px "DM Mono"; }
+.releaseRow .secondaryAutomation { color: #ffd58f; border: 1px solid #786038; background: rgba(255, 198, 109, .07); }
+.releaseRow .rejectAction { color: #ff9ca3; border: 1px solid #6c3a3f; background: rgba(255, 116, 127, .07); }
+
+.graphExplorer { padding: 14px; margin-bottom: 18px; border: 1px solid #19342e; border-radius: 7px; background: rgba(5, 15, 13, .45); }
+.graphExplorerControls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.graphExplorerControls label { display: grid; gap: 5px; }
+.graphExplorerControls label span { color: #829aa9; font: 9px "DM Mono"; text-transform: uppercase; }
+.graphExplorerControls select { padding: 9px; color: #edf5f8; border: 1px solid #30485f; border-radius: 5px; background: #091421; }
+.graphLegend { display: flex; flex-wrap: wrap; gap: 10px; }
+.graphLegend span { display: flex; align-items: center; gap: 5px; color: #8ea49c; font-size: 8px; text-transform: capitalize; }
+.graphLegend i { width: 7px; height: 7px; border-radius: 50%; }
+.graphExplorerBody { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 14px; border: 1px solid #142924; border-radius: 6px; overflow: hidden; }
+.graphCanvas { width: 100%; height: 400px; background: #050f0d; }
+.graphNode { cursor: pointer; }
+.graphNode circle { transition: r .15s ease; }
+.graphNode:hover circle { r: 9; }
+.graphInspector { padding: 16px 14px; background: rgba(9, 20, 17, .6); overflow-y: auto; max-height: 400px; }
+.graphInspectorType { margin: 8px 0 2px; color: #5f8779; font: 7px "DM Mono"; letter-spacing: .1em; }
+.graphInspector h4 { margin: 0 0 10px; color: #e2eee9; font-size: 12px; line-height: 1.35; word-break: break-word; }
+.graphProperties { margin-top: 12px; }
+@media (max-width: 760px) {
+  .graphExplorerBody { grid-template-columns: 1fr; }
+  .graphInspector { max-height: 220px; }
 }
