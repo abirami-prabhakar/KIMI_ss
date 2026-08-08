@@ -14,4 +14,4 @@ RUN useradd --create-home --uid 10001 kimi && mkdir -p /data /workspace /sync \
     && chown -R kimi:kimi /data /workspace /sync
 USER 10001
 EXPOSE 8000
-CMD ["uvicorn", "kimi.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "uvicorn kimi.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

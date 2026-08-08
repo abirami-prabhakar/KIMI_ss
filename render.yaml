@@ -1,0 +1,48 @@
+services:
+  - type: web
+    name: kimi-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: KIMI_WORKSPACE_ROOT
+        value: /workspace
+      - key: KIMI_DATABASE_PATH
+        value: /data/kimi.db
+      - key: KIMI_GITHUB_SYNC_ROOT
+        value: /sync
+      - key: KIMI_ALLOW_LOCAL_EXECUTION
+        value: "false"
+      - key: KIMI_ENABLE_DEMO_INTEL
+        value: "false"
+      - key: KIMI_ENABLE_EXTERNAL_INTEL
+        value: "true"
+      - key: KIMI_AUTH_MODE
+        value: disabled
+      - key: KIMI_ENABLE_DEPLOYMENTS
+        value: "false"
+      - key: KIMI_ENABLE_GITHUB_WRITES
+        value: "false"
+      - key: KIMI_CORS_ORIGINS
+        value: "*"
+      - key: KIMI_GITHUB_TOKEN
+        sync: false
+      - key: KIMI_NVD_API_KEY
+        sync: false
+      - key: KIMI_SOCKET_API_KEY
+        sync: false
+
+  - type: web
+    name: kimi-web
+    runtime: docker
+    dockerfilePath: ./web/Dockerfile
+    dockerContext: ./web
+    plan: free
+    envVars:
+      - key: API_ORIGIN
+        fromService:
+          type: web
+          name: kimi-api
+          envVarKey: RENDER_EXTERNAL_URL

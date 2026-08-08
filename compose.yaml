@@ -168,10 +168,13 @@ services:
       - api
     ports:
       - "8080:8080"
+    environment:
+      API_ORIGIN: http://api:8000
     read_only: true
     tmpfs:
       - /var/cache/nginx:size=32m,uid=101,gid=101,mode=0700
       - /var/run:size=4m,uid=101,gid=101,mode=0755
+      - /etc/nginx/conf.d:size=4m,uid=101,gid=101,mode=0755
     security_opt:
       - no-new-privileges:true
     cap_drop:

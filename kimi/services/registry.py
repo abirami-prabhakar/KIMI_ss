@@ -160,7 +160,9 @@ class PackageRegistryVerifier:
             return {
                 "status": "available",
                 "source": "Socket.dev npm package score API",
-                "overall_score": payload.get("overall") if isinstance(payload.get("overall"), (int, float)) else None,
+                "overall_score": payload.get("overall")
+                if isinstance(payload.get("overall"), (int, float))
+                else None,
                 "supply_chain_risk_score": supply_chain.get("score")
                 if isinstance(supply_chain, dict)
                 else None,

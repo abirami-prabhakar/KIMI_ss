@@ -20,12 +20,14 @@ HTTP/SSE-transport MCP servers.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import subprocess
 import sys
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 from kimi.domain import RuntimeEvent
 from kimi.services.runtime import RuntimeObservationService
@@ -127,10 +129,8 @@ class MCPStdioProxy:
                     continue
                 self._inspect_and_forward(line, self._process.stdin)
         finally:
-            try:
+            with contextlib.suppress(OSError):
                 self._process.stdin.close()
-            except OSError:
-                pass
             self._process.wait(timeout=5)
             relay_thread.join(timeout=5)
         return self._process.returncode or 0
