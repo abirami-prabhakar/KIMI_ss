@@ -1,26 +1,40 @@
-# Approved scope matrix
+# Capability truth registry
 
-| Capability | Runnable reference | Production provider required |
-|---|---:|---:|
-| Repository and language inventory | Yes | GitHub/GitLab event connector |
-| npm, Python, Go, and Cargo dependency parsing | Yes | More ecosystem adapters |
-| CycloneDX SBOM | Yes | Schema/signature publication |
-| Vulnerability intelligence | Yes | Continuous OSV/NVD/GHSA synchronization |
-| Malicious-package intelligence | Yes | Continuous OpenSSF/commercial feeds |
-| Reachability | Yes, conservative | CodeQL/Semgrep and language call graphs |
-| Explainable risk | Yes | KEV/EPSS and asset-catalog enrichment |
-| AI code reviewer foundation | Yes | Model adapter and deep SAST providers |
-| Multi-repository intelligence | Yes | PostgreSQL/Neo4j scaling layer |
-| Secure dependency recommendations | Yes | Registry health and provenance providers |
-| Multiple remediation candidates | Yes | Ecosystem-aware patch application workers |
-| Digital twin | Provider contract and safe gate | Rootless Kubernetes execution plane |
-| Monte Carlo attack model | Yes | Calibrated organization telemetry |
-| Supply-chain attack scenarios | Yes | Isolated active scenario harness |
-| Autonomous release policy | Yes | Git and deployment providers |
-| Runtime observation | Yes | OpenTelemetry/monitoring connectors |
-| AI-agent and MCP watch | Yes | Runtime tool-schema and permission connector |
-| Audit trail and human decisions | Yes | Immutable enterprise audit storage |
+The authoritative capability inventory is defined in `kimi/capabilities.py` and
+served by `GET /api/v1/capabilities`. The dashboard reads that endpoint directly.
+Documentation intentionally does not keep a second hand-maintained feature table,
+because duplicated status lists can drift and create misleading product claims.
 
-“Provider required” means the core contract and safety gate exist, but a real
-external system or credential is intentionally not emulated. KIMI reports
-these capabilities honestly through `GET /api/v1/capabilities`.
+The endpoint returns every feature with:
+
+- `status`: `working`, `partial`, `modeled_or_simulated`, or `missing`;
+- `evidence_kind`: `observed`, `inferred`, `modeled`, `simulated`,
+  `recommended`, or `none`;
+- `availability`: built in, provider dependent, or unavailable;
+- `configured`: whether a required provider is enabled in this deployment;
+- a bounded summary and an explicit limitation.
+
+## Status contract
+
+`working` means the stated bounded behavior runs on real inputs and produces
+traceable evidence. It does not imply that the feature has every possible
+production integration.
+
+`partial` means real behavior executes, but material coverage or production depth
+is still missing. `modeled_or_simulated` means the result is a declared model and
+must not be presented as observed reality. `missing` means there is no end-to-end
+implementation.
+
+Provider configuration does not change the implementation status. For example,
+the OSV adapter is working but provider dependent; a deployment without network
+access reports it as unconfigured or unavailable instead of silently claiming live
+results.
+
+## Demonstration-data contract
+
+Fictional intelligence is disabled by default. Enabling
+`KIMI_ENABLE_DEMO_INTEL=true` labels its findings as `demonstration`, identifies
+the demonstration source in provider metadata, and exposes the enabled state in
+the capability response. The offline advisory snapshot contains real advisory
+records, but it is explicitly labeled as a limited snapshot rather than a live or
+complete vulnerability database.

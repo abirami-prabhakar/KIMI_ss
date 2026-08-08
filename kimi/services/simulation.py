@@ -108,7 +108,7 @@ def wilson_interval(successes: int, runs: int, z: float = 1.96) -> tuple[float, 
     return max(0.0, center - margin), min(1.0, center + margin)
 
 
-class SupplyChainAttackSimulator:
+class SupplyChainScenarioCatalog:
     SCENARIOS = {
         "malicious_install_script": [
             "package is selected by resolver",
@@ -144,3 +144,7 @@ class SupplyChainAttackSimulator:
 
     def catalog(self) -> dict[str, list[str]]:
         return self.SCENARIOS
+
+
+# Compatibility alias. The current implementation is a catalog, not active execution.
+SupplyChainAttackSimulator = SupplyChainScenarioCatalog

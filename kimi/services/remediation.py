@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import re
-
 from kimi.domain import Component, Finding, PatchCandidate
 
 ALTERNATIVES = {
@@ -72,23 +70,6 @@ class PatchGenerator:
                         ],
                     )
                 )
-                compatible = next_minor(fixed)
-                candidates.append(
-                    self._candidate(
-                        finding,
-                        component,
-                        "latest_compatible_line",
-                        compatible,
-                        security=96,
-                        compatibility=82,
-                        operations=86,
-                        rationale=[
-                            "Moves beyond the first fixed release to a newer compatible line.",
-                            "Requires registry validation before implementation because "
-                            "the target may not exist.",
-                        ],
-                    )
-                )
             for alternative in self.recommendations.alternatives(component):
                 candidates.append(
                     PatchCandidate(
@@ -101,11 +82,13 @@ class PatchGenerator:
                         ),
                         changed_files=[component.manifest_path],
                         patch=self._patch_description(component, alternative, "replace"),
+                        replacement_package=alternative,
                         security_score=90,
                         compatibility_score=55,
                         operational_score=70,
                         rationale=[
-                            "Alternative selected from the curated recommendation policy.",
+                            "Alternative selected from the curated policy and must pass "
+                            "live registry verification.",
                             "API and behavioral compatibility must be established in "
                             "the digital twin.",
                         ],
@@ -156,10 +139,3 @@ class PatchGenerator:
             f"action={action}\necosystem={component.ecosystem}\npackage={component.name}\n"
             f"from={component.version}\nto={target or ''}\nmanifest={component.manifest_path}\n"
         )
-
-
-def next_minor(version: str) -> str:
-    parts = [int(item) for item in re.findall(r"\d+", version)[:3]]
-    while len(parts) < 3:
-        parts.append(0)
-    return f"{parts[0]}.{parts[1] + 1}.0"

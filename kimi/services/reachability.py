@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
 
 from kimi.domain import Component, Confidence, Evidence, EvidenceKind, Finding, Reachability
-from kimi.services.repository import IGNORED_PARTS, LANGUAGE_MARKERS
+from kimi.services.repository import LANGUAGE_MARKERS, iter_repository_files
 
 
 class ReachabilityAnalyzer:
@@ -14,6 +15,7 @@ class ReachabilityAnalyzer:
         self, root: Path, components: list[Component], findings: list[Finding]
     ) -> list[Finding]:
         source = self._source_text(root)
+        python_imports = self._python_imports(root)
         by_purl = {component.purl: component for component in components}
         for finding in findings:
             if not finding.component_purl:
@@ -34,18 +36,28 @@ class ReachabilityAnalyzer:
                     )
                 )
                 continue
-            patterns = package_patterns(component.name, component.ecosystem)
-            matches = [
-                path for path, text in source.items() if any(p.search(text) for p in patterns)
-            ]
+            evidence_source = "builtin-import-analysis"
+            confidence = Confidence.MEDIUM
+            if component.ecosystem.lower() == "pypi":
+                module = component.name.lower().replace("-", "_").split(".", 1)[0]
+                matches = sorted(python_imports.get(module, set()))
+                evidence_source = "python-ast-import-analysis"
+                confidence = Confidence.HIGH
+            else:
+                patterns = package_patterns(component.name, component.ecosystem)
+                matches = [
+                    path
+                    for path, text in source.items()
+                    if any(pattern.search(text) for pattern in patterns)
+                ]
             if matches:
                 finding.reachability = Reachability.REACHABLE
                 finding.evidence.append(
                     Evidence(
                         kind=EvidenceKind.OBSERVED,
-                        source="builtin-import-analysis",
+                        source=evidence_source,
                         summary=f"Dependency use observed in {len(matches)} source file(s)",
-                        confidence=Confidence.MEDIUM,
+                        confidence=confidence,
                         details={"files": matches[:20]},
                     )
                 )
@@ -67,10 +79,8 @@ class ReachabilityAnalyzer:
     @staticmethod
     def _source_text(root: Path) -> dict[str, str]:
         result: dict[str, str] = {}
-        for path in root.rglob("*"):
+        for path in iter_repository_files(root):
             if not path.is_file() or path.suffix.lower() not in LANGUAGE_MARKERS:
-                continue
-            if any(part in IGNORED_PARTS for part in path.parts):
                 continue
             try:
                 if path.stat().st_size <= 2_000_000:
@@ -78,6 +88,29 @@ class ReachabilityAnalyzer:
             except (OSError, UnicodeDecodeError):
                 continue
         return result
+
+    @staticmethod
+    def _python_imports(root: Path) -> dict[str, set[str]]:
+        imports: dict[str, set[str]] = {}
+        for path in iter_repository_files(root):
+            if path.suffix.lower() != ".py":
+                continue
+            try:
+                if not path.is_file() or path.stat().st_size > 2_000_000:
+                    continue
+                tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            except (OSError, UnicodeDecodeError, SyntaxError):
+                continue
+            relative = path.relative_to(root).as_posix()
+            for node in ast.walk(tree):
+                names: list[str] = []
+                if isinstance(node, ast.Import):
+                    names = [alias.name for alias in node.names]
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    names = [node.module]
+                for name in names:
+                    imports.setdefault(name.split(".", 1)[0].lower(), set()).add(relative)
+        return imports
 
 
 def package_patterns(name: str, ecosystem: str) -> list[re.Pattern[str]]:

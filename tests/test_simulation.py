@@ -1,5 +1,5 @@
 from kimi.domain import AttackPath
-from kimi.services.simulation import MonteCarloAttackSimulator, SupplyChainAttackSimulator
+from kimi.services.simulation import MonteCarloAttackSimulator, SupplyChainScenarioCatalog
 
 
 def test_simulation_is_reproducible_and_labeled() -> None:
@@ -20,7 +20,7 @@ def test_simulation_is_reproducible_and_labeled() -> None:
 
 
 def test_supply_chain_scenario_catalog_covers_bonus_scope() -> None:
-    scenarios = SupplyChainAttackSimulator().catalog()
+    scenarios = SupplyChainScenarioCatalog().catalog()
     assert {
         "malicious_install_script",
         "dependency_confusion",

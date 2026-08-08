@@ -1,4 +1,4 @@
-import type { ScanReport } from "./types";
+import type { AgentRun, ArtifactRecord, CapabilitiesResponse, DecisionResponse, DeploymentRecord, GitHubRepositoryScanResponse, GitHubSyncResponse, HealthStatus, LearningSummary, ReleaseRecord, RepositoryRegistration, RuntimeEvent, ScanJob, ScanReport, ThreatGraphSummary } from "./types";
 
 const headers = {
   "Content-Type": "application/json",
@@ -15,6 +15,90 @@ async function parse<T>(response: Response): Promise<T> {
 
 export async function listScans(): Promise<ScanReport[]> {
   return parse(await fetch("/api/v1/scans", { headers }));
+}
+
+export async function getHealth(): Promise<HealthStatus> {
+  return parse(await fetch("/api/v1/health", { headers }));
+}
+
+export async function getCapabilities(): Promise<CapabilitiesResponse> {
+  return parse(await fetch("/api/v1/capabilities", { headers }));
+}
+
+export async function listAutomationJobs(): Promise<ScanJob[]> {
+  return parse(await fetch("/api/v1/automation/jobs?limit=200", { headers }));
+}
+
+export async function listAutomationRepositories(): Promise<RepositoryRegistration[]> {
+  return parse(await fetch("/api/v1/automation/repositories?limit=500", { headers }));
+}
+
+export async function listReleases(): Promise<ReleaseRecord[]> {
+  return parse(await fetch("/api/v1/releases?limit=200", { headers }));
+}
+
+export async function listDeployments(): Promise<DeploymentRecord[]> {
+  return parse(await fetch("/api/v1/deployments?limit=200", { headers }));
+}
+
+export async function listRuntimeEvents(): Promise<RuntimeEvent[]> {
+  return parse(await fetch("/api/v1/runtime/events?limit=200", { headers }));
+}
+
+export async function listArtifacts(): Promise<ArtifactRecord[]> {
+  return parse(await fetch("/api/v1/artifacts?limit=500", { headers }));
+}
+
+export async function listAgentRuns(): Promise<AgentRun[]> {
+  return parse(await fetch("/api/v1/agent-runs?limit=200", { headers }));
+}
+
+export async function getThreatGraph(): Promise<ThreatGraphSummary> {
+  return parse(await fetch("/api/v1/organization/threat-graph?limit=10000", { headers }));
+}
+
+export async function getLearningSummary(): Promise<LearningSummary> {
+  return parse(await fetch("/api/v1/organization/learning", { headers }));
+}
+
+export async function synchronizeGitHub(owner: string, repositories: string[]): Promise<GitHubSyncResponse> {
+  return parse(
+    await fetch("/api/v1/github/sync", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        organization_id: "default",
+        github_owner: owner,
+        repositories,
+        max_repositories: 500,
+        generate_candidates: true,
+        run_simulation: false,
+      }),
+    }),
+  );
+}
+
+export async function scanGitHubRepository(repositoryUrl: string): Promise<GitHubRepositoryScanResponse> {
+  return parse(
+    await fetch("/api/v1/github/repository-scans", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        organization_id: "default",
+        repository_url: repositoryUrl,
+        generate_candidates: true,
+        run_simulation: false,
+      }),
+    }),
+  );
+}
+
+export async function runAutomationJobs(limit = 10): Promise<ScanJob[]> {
+  return parse(await fetch(`/api/v1/automation/jobs/run?limit=${limit}`, { method: "POST", headers }));
+}
+
+export async function retryAutomationJob(jobId: string): Promise<ScanJob> {
+  return parse(await fetch(`/api/v1/automation/jobs/${jobId}/retry`, { method: "POST", headers }));
 }
 
 export async function startScan(repositoryPath: string): Promise<ScanReport> {
@@ -38,8 +122,8 @@ export async function decideCandidate(
   scanId: string,
   candidateId: string,
   decision: "approve" | "reject",
-): Promise<void> {
-  await parse(
+): Promise<DecisionResponse> {
+  return parse(
     await fetch(`/api/v1/scans/${scanId}/decisions`, {
       method: "POST",
       headers,

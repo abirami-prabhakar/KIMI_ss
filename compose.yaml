@@ -1,13 +1,65 @@
 services:
+  repository-volume-init:
+    build: .
+    user: "0:0"
+    command: ["sh", "-c", "chown 10001:10001 /sync && chmod 0750 /sync"]
+    volumes:
+      - kimi-repositories:/sync
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - FOWNER
+    restart: "no"
+
   api:
     build: .
     environment:
       KIMI_WORKSPACE_ROOT: /workspace
       KIMI_DATABASE_PATH: /data/kimi.db
+      KIMI_GITHUB_API_URL: https://api.github.com
+      KIMI_GITHUB_TOKEN: ${KIMI_GITHUB_TOKEN:-}
+      KIMI_GITHUB_WEBHOOK_SECRET: ${KIMI_GITHUB_WEBHOOK_SECRET:-}
+      KIMI_GITHUB_SYNC_ROOT: /sync
+      KIMI_GITHUB_MAX_ARCHIVE_BYTES: "52428800"
+      KIMI_AUTOMATION_POLL_SECONDS: "15"
       KIMI_ALLOW_LOCAL_EXECUTION: "false"
+      KIMI_TWIN_URL: http://digital-twin:8090
+      KIMI_ENABLE_EXTERNAL_INTEL: "true"
+      KIMI_ENABLE_DEMO_INTEL: "false"
+      KIMI_ENABLE_REGISTRY_INTEL: "true"
+      KIMI_ENABLE_EXPLOIT_INTEL: "true"
+      KIMI_NVD_API_URL: https://services.nvd.nist.gov/rest/json/cves/2.0
+      KIMI_NVD_API_KEY: ${KIMI_NVD_API_KEY:-}
+      KIMI_ENABLE_SCORECARD_INTEL: "true"
+      KIMI_SCORECARD_API_URL: https://api.scorecard.dev/projects
+      KIMI_ENABLE_AI_REVIEW: ${KIMI_ENABLE_AI_REVIEW:-false}
+      KIMI_AI_API_URL: ${KIMI_AI_API_URL:-https://api.openai.com/v1/responses}
+      KIMI_AI_API_KEY: ${KIMI_AI_API_KEY:-}
+      KIMI_AI_MODEL: ${KIMI_AI_MODEL:-gpt-5.6-terra}
+      KIMI_AUTH_MODE: ${KIMI_AUTH_MODE:-disabled}
+      KIMI_API_KEYS_JSON: ${KIMI_API_KEYS_JSON:-}
+      KIMI_OIDC_USERINFO_URL: ${KIMI_OIDC_USERINFO_URL:-}
+      KIMI_ENABLE_GITHUB_WRITES: ${KIMI_ENABLE_GITHUB_WRITES:-false}
+      KIMI_GITHUB_WRITE_TOKEN: ${KIMI_GITHUB_WRITE_TOKEN:-}
+      KIMI_AUTO_MERGE_LOW_RISK: ${KIMI_AUTO_MERGE_LOW_RISK:-false}
+      KIMI_ENABLE_DEPLOYMENTS: ${KIMI_ENABLE_DEPLOYMENTS:-false}
+      KIMI_DEPLOYMENT_WEBHOOK_URL: ${KIMI_DEPLOYMENT_WEBHOOK_URL:-}
+      KIMI_ROLLBACK_WEBHOOK_URL: ${KIMI_ROLLBACK_WEBHOOK_URL:-}
+      KIMI_DEPLOYMENT_WEBHOOK_SECRET: ${KIMI_DEPLOYMENT_WEBHOOK_SECRET:-}
+      KIMI_AUTO_ROLLBACK_UNHEALTHY_CANARY: ${KIMI_AUTO_ROLLBACK_UNHEALTHY_CANARY:-false}
+      KIMI_SIGNING_PRIVATE_KEY_PEM_B64: ${KIMI_SIGNING_PRIVATE_KEY_PEM_B64:-}
+      KIMI_TWIN_TIMEOUT_SECONDS: "300"
     volumes:
       - kimi-data:/data
+      - kimi-repositories:/sync
       - ./:/workspace:ro
+    depends_on:
+      repository-volume-init:
+        condition: service_completed_successfully
     read_only: true
     tmpfs:
       - /tmp:size=128m,noexec,nosuid
@@ -17,6 +69,92 @@ services:
       - ALL
     ports:
       - "8000:8000"
+    networks:
+      - control-plane
+      - twin-plane
+
+  digital-twin:
+    build:
+      context: .
+      dockerfile: Dockerfile.twin
+    environment:
+      KIMI_WORKSPACE_ROOT: /workspace
+      KIMI_GITHUB_SYNC_ROOT: /sync
+      KIMI_TWIN_MAX_FILES: "5000"
+      KIMI_TWIN_MAX_BYTES: "26214400"
+      KIMI_TWIN_MAX_RESOLVED_BYTES: "104857600"
+      KIMI_RESOLVER_URL: http://dependency-resolver:8091
+      KIMI_RESOLVER_TIMEOUT_SECONDS: "180"
+      KIMI_TWIN_BUILD_TIMEOUT_SECONDS: "60"
+      KIMI_TWIN_TEST_TIMEOUT_SECONDS: "60"
+    depends_on:
+      - dependency-resolver
+    volumes:
+      - ./:/workspace:ro
+      - kimi-repositories:/sync:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,nosuid,nodev
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 128
+    mem_limit: 384m
+    cpus: 1.0
+    networks:
+      - twin-plane
+
+  dependency-resolver:
+    build:
+      context: .
+      dockerfile: Dockerfile.resolver
+    environment:
+      KIMI_WORKSPACE_ROOT: /workspace
+      KIMI_GITHUB_SYNC_ROOT: /sync
+      KIMI_NPM_REGISTRY: https://registry.npmjs.org
+      KIMI_PYPI_INDEX: https://pypi.org/simple
+      KIMI_RESOLVER_TIMEOUT_SECONDS: "120"
+      KIMI_RESOLVER_MAX_BUNDLE_BYTES: "52428800"
+      HTTP_PROXY: http://dependency-proxy:3128
+      HTTPS_PROXY: http://dependency-proxy:3128
+      NO_PROXY: localhost,127.0.0.1,dependency-resolver,digital-twin
+    depends_on:
+      - dependency-proxy
+    volumes:
+      - ./:/workspace:ro
+      - kimi-repositories:/sync:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,nosuid,nodev,noexec
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 128
+    mem_limit: 512m
+    cpus: 1.0
+    networks:
+      - resolver-plane
+      - twin-plane
+
+  dependency-proxy:
+    build:
+      context: .
+      dockerfile: Dockerfile.dependency-proxy
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,uid=13,gid=13,mode=0700,nosuid,nodev,noexec
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 64
+    mem_limit: 128m
+    cpus: 0.5
+    networks:
+      - resolver-plane
+      - resolver-egress
 
   web:
     build: ./web
@@ -26,12 +164,23 @@ services:
       - "8080:8080"
     read_only: true
     tmpfs:
-      - /var/cache/nginx:size=32m
-      - /var/run:size=4m
+      - /var/cache/nginx:size=32m,uid=101,gid=101,mode=0700
+      - /var/run:size=4m,uid=101,gid=101,mode=0755
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    networks:
+      - control-plane
 
 volumes:
   kimi-data:
+  kimi-repositories:
+
+networks:
+  control-plane:
+  resolver-egress:
+  resolver-plane:
+    internal: true
+  twin-plane:
+    internal: true

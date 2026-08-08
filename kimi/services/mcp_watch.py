@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from kimi.domain import Confidence, Evidence, EvidenceKind, Finding, Severity
-from kimi.services.repository import IGNORED_PARTS
+from kimi.services.repository import iter_repository_files
 
 MCP_FILENAMES = {"mcp.json", ".mcp.json", "claude_desktop_config.json"}
 SENSITIVE_ENV_MARKERS = {"TOKEN", "SECRET", "PASSWORD", "PRIVATE_KEY", "API_KEY"}
@@ -13,10 +13,8 @@ SENSITIVE_ENV_MARKERS = {"TOKEN", "SECRET", "PASSWORD", "PRIVATE_KEY", "API_KEY"
 class MCPWatch:
     def scan(self, root: Path) -> list[Finding]:
         findings: list[Finding] = []
-        for path in root.rglob("*"):
+        for path in iter_repository_files(root):
             if not path.is_file() or path.name not in MCP_FILENAMES:
-                continue
-            if any(part in IGNORED_PARTS for part in path.parts):
                 continue
             relative = path.relative_to(root).as_posix()
             try:

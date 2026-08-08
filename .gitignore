@@ -7,6 +7,17 @@ htmlcov/
 .venv/
 data/*.db
 data/*.db-*
+data/repositories/
+.kimi-synced/
+repos/
+.chrome-audit/
+.chrome-audit-2/
+.edge-audit/
+.edge-audit-pid
+.edge-cdp/
+dashboard-audit.png
+tmp_scan_probe.py
+inspect_scan.py
 web/node_modules/
 web/dist/
 web/.npm-cache/

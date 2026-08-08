@@ -35,7 +35,20 @@ class RiskAssessmentEngine:
             criticality = 0.75 + business_criticality * 0.5
             malicious = 1.2 if finding.factors.get("known_malicious") else 1.0
             development = 0.7 if finding.factors.get("development_dependency") else 1.0
-            score = min(100.0, base * reachable * exposure * criticality * malicious * development)
+            kev = 1.15 if finding.factors.get("cisa_kev") else 1.0
+            epss_score = float(finding.factors.get("epss_score", 0.0))
+            epss = 1.0 + min(1.0, max(0.0, epss_score)) * 0.15
+            score = min(
+                100.0,
+                base
+                * reachable
+                * exposure
+                * criticality
+                * malicious
+                * development
+                * kev
+                * epss,
+            )
             history = prior_outcomes.get(finding.component_purl or "", [])
             rejected = sum(item.get("status") == "rejected" for item in history)
             finding.risk_score = round(score, 1)
@@ -45,6 +58,8 @@ class RiskAssessmentEngine:
                     "reachability_factor": reachable,
                     "internet_exposure_factor": exposure,
                     "business_criticality_factor": round(criticality, 2),
+                    "cisa_kev_factor": kev,
+                    "epss_factor": round(epss, 4),
                     "prior_candidate_outcomes": len(history),
                     "prior_rejected_candidates": rejected,
                 }
