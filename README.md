@@ -10,7 +10,9 @@ This repository contains a runnable reference platform and provider boundaries f
 production analysis, release, digital-twin, identity, and observability integrations.
 GitHub discovery remains read-only. A separate, disabled-by-default write provider can
 create validated Git objects and pull requests and perform SHA-guarded merges; it never
-reuses the discovery credential.
+reuses the discovery credential.This architecture is intended to maintain traceability
+between an observed security finding, the analysis performed on it, the remediation
+proposed, and the evidence supporting the resulting security decision.
 
 KIMI separates observed, inferred, modeled, simulated, and demonstration
 evidence. Live OSV, CISA KEV, and FIRST EPSS intelligence are enabled by default.
